@@ -6,7 +6,7 @@
 CustomComplete turns text into your own autocomplete engine. Upload, paste, or type text; it learns from it and suggests the next word or completes the one you're typing.
 Go + SQLite, with a server-rendered Web-UI and a REST API.
 
-> **v0.1:** The core pipeline is functional, expect rough edges.
+> **v0.1 — Exploration / PoC:** Started as idea for a simple autocomplete tool, evolved iteratively into study and application of HTTP semantics, hypermedia, and single-source-of-truth API architecture in Go. The core pipeline is functional, expect rough edges.
 
 ## Features
 - **Manage**: Create, patch, replace and delete texts
@@ -32,7 +32,7 @@ go run ./cmd
 you should see:
 ```
 ...
-time=<timestamp> level=INFO msg="Server listening on :8080"
+<date> <time> Server listening on :8080
 ```
 
 ### Browser UI
@@ -43,7 +43,7 @@ Open http://localhost:8080 in your browser
 
 ### HTTP API Walkthrough
 
-The API is hypertext-driven starting from `/`. Inspect `Link` headers or negotiate `application/linkset+json` to discover endpoints. JSON Schemas are linked via `rel="describedby"`. An OpenAPI Spec is linked from `/` via `rel="service-desc"`.
+The API is hypertext-driven starting from `/`. Inspect `Link` headers or negotiate `application/linkset+json` to discover endpoints. Per-resource documentation (negotiated in `text/html` and `text/markdown`) and JSON Schemas are linked via `rel="describedby"`. An OpenAPI 3.1 spec is linked from `/` via `rel="service-desc"`.
 
 <details>
 <summary>
@@ -56,7 +56,8 @@ Host: localhost:8080
 ```
 ```http
 HTTP/1.1 200 OK
-Link: </texts>; rel="item"; type="text/html"
+Allow: GET, HEAD, OPTIONS
+Link: </docs/home>; rel="describedby"; title="Documentation", </docs/specs>; rel="describedby"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification", </texts>; rel="collection"; title="Texts", </suggestions>; rel="search"; title="Suggestions", </docs>; rel="service-doc"; title="Documentation", </docs/specs>; rel="service-desc"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification"
 ```
 </details>
 
@@ -73,8 +74,9 @@ Host: localhost:8080
 ```http
 HTTP/1.1 200 OK
 Accept-Post: multipart/form-data
-Allow: GET, HEAD, POST, OPTIONS
-Link: </texts/new>; rel="create-form"; title="Add Text"; type="text/html; charset=utf-8", </docs/specs/texts/collection>; rel="describedby"; type="application/vnd.oai.OpenAPI+json"; title="Documentation"
+Allow: GET, HEAD, OPTIONS, POST
+Cache-Control: no-cache
+Link: </docs/texts>; rel="describedby"; title="Documentation", </docs/specs>; rel="describedby"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification", </texts/new>; rel="create-form"; type="text/html; charset=utf-8"; title="Add Text"
 ```
 </details>
 
@@ -105,8 +107,9 @@ by William Shakespeare
 ```
 ```http
 HTTP/1.1 201 Created
+ETag: "<etag>"
 Location: /texts/1
-Link: </texts/1/status>; rel="status"
+Link: </texts/1/status>; rel="status"; title="Status"
 Preference-Applied: return=minimal
 ```
 </details>
@@ -223,6 +226,84 @@ Content-Type: application/linkset+json
 </details>
 </details>
 
+<details>
+<summary>
+6. Inspect Generated Documentation & OpenAPI Spec
+</summary>
+
+<details>
+<summary>
+Resource Documentation as Markdown (`GET /docs/texts`, `Accept: text/markdown`)
+</summary>
+
+```http
+GET /docs/texts HTTP/1.1
+Accept: text/markdown
+Host: localhost:8080
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: text/markdown
+
+# Documentation: Texts
+
+Upload and manage text files for autocomplete and next word suggestions
+
+- **Allowed methods:** `/texts` — `GET, HEAD, OPTIONS, POST`
+
+## Link-Relations
+
+| Relation | Title | Description |
+|---|---|---|
+| `up` | [Home](/docs/home) | Root-URL, entrypoint and home page of the service |
+| `create-form` | [Add Text](/docs/texts/create-form) | HTML form to upload or paste a new text |
+...
+```
+</details>
+
+<details>
+<summary>
+OpenAPI 3.1 Specification (`GET /docs/specs`, `Accept: application/vnd.oai.openapi+json`)
+</summary>
+
+```http
+GET /docs/specs HTTP/1.1
+Accept: application/vnd.oai.openapi+json
+Host: localhost:8080
+```
+```http
+HTTP/1.1 200 OK
+Content-Type: application/vnd.oai.openapi+json
+
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CustomComplete",
+    "version": "0.1.0",
+    "description": "Upload texts to get autocomplete and next word suggestions"
+  },
+  "paths": {
+    "/texts": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": { "$ref": "/docs/schemas/texts/create" }
+            }
+          }
+        },
+        ...
+      },
+      ...
+    },
+    ...
+  }
+}
+```
+</details>
+</details>
+
 *(examples truncated)*
 
 
@@ -230,7 +311,7 @@ Content-Type: application/linkset+json
 
 - **Go & SQLite:** Built on the Go standard library. Uses any SQLite driver conforming to `database/sql` (configurable via build tags).
 
-- **Content Negotiation:** Support for `text/html`, `application/json` and/or linksets (`application/linkset`, `application/linkset+json`)
+- **Content Negotiation:** Support for `text/html`, `text/markdown` (resource docs), `application/json`, and linksets (`application/linkset`, `application/linkset+json`).
 
 - **HTTP Semantics:**
   - Conditional requests (`ETag` weak/strong, `If-None-Match` -> `304`, `If-Match` -> `412`/`428`)
@@ -248,7 +329,37 @@ Content-Type: application/linkset+json
 
 - **Bilingual i18n:** Content-negotiated English and German responses (`Accept-Language` / `Content-Language`).
 
-- **Self-documenting:** JSON Schemas and OpenAPI 3.1 served by the app itself.
+- **Self-documenting:** JSON Schemas, OpenAPI 3.1 and Documentation (HTML/Markdown) generated & served by the app itself.
+
+## Architecture
+
+Each resource package declares its routes and HTTP metadata — supported response types, accepted request bodies and constraints, path parameters, cache policy, `Prefer` support, and outgoing link relations — once as plain Go values (`internal/meta`). There is no IoC container, struct-tag DSL, reflection-based routing, or codegen step; `cmd/main.go` wires everything linearly at startup.
+
+```mermaid
+flowchart LR
+    HP["internal/httpath\nPaths & PathTemplates"] --> M["internal/meta\nResource Registry"]
+    S["internal/schema\nGo-defined JSON Schemas"] --> M
+    M --> V["Startup Verification\n of Meta + Mux"]
+    M --> R["Runtime HTTP & Hypermedia\nMiddleware, Headers, Links"]
+    M --> O["Machine Specs\nOpenAPI 3.1 + JSON Schema 2020-12"]
+    M --> D["Human & Agent Docs\nPrebaked HTML + Markdown"]
+```
+
+From the merged `meta.Meta` registry, as single source of truth, four things are derived:
+
+1. **Fail-fast startup verification:** `meta.MergeMeta` checks that every link target, target of unsafe requests, and DELETE fallback/redirect (for HTML) exist; `transport.Mux.Verify` verifies that registered routes match advertised capabilities and constraints, no unadvertised mutating routes exist, and every `DocPath`, `SpecPath`, and schema `$id` resolves to a `GET` handler.
+2. **Runtime HTTP & hypermedia:** `transport.Mux` wires `LimitBody`/`NoBody` middleware from metadata; handlers call typed per-method helpers (`MustGet`, `MustPost`, `MustPatch`, `MustPut`, `MustDelete`) to emit `Allow`, `Accept-Post`/`Accept-Patch`, `Vary`, `Cache-Control`, `Preference-Applied`, CORS `OPTIONS`, dynamic `Link` headers, RFC 8288 anchored breadcrumbs, and escape links in sequential, explicit control flow.
+3. **Machine-readable specs:** Localized OpenAPI 3.1 (`/docs/specs`) and JSON Schema 2020-12 (`/docs/schemas/*`), including RFC 7396 merge-patch schemas derived from resource schemas (`AsMergePatch()`).
+4. **Human- & agent-readable docs:** Prebaked, ETag-cached per-resource documentation negotiated in `text/html` and `text/markdown`.
+
+**Starting points in the codebase:**
+- [`cmd/main.go`](cmd/main.go) — linear startup, `MergeMeta`, route registration, and `Mux.Verify`
+- [`internal/httpath`](internal/httpath) — sealed `Pattern` interface separating static `Path` from parameterized `PathTemplate` for route registration and interlinking, preventing unexpanded templates from leaking into URLs or `Link` headers
+- [`internal/meta`](internal/meta) — single-source resource metadata and typed request helpers
+- [`internal/transport/mux.go`](internal/transport/mux.go) — metadata-driven registration, body limits, and startup `Verify`
+- [`internal/docs`](internal/docs) & [`internal/schema`](internal/schema) — generated HTML/Markdown docs, JSON Schemas, and OpenAPI 3.1
+- [`internal/texts`](internal/texts) — main HTTP resource to create and manage texts
+- [`internal/suggestions`](internal/suggestions) — autocomplete and next-word suggestions
 
 ## Configuration
 
