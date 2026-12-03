@@ -1,4 +1,4 @@
-package httpsyntax
+package httparts
 
 import (
 	"iter"

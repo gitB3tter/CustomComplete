@@ -2,9 +2,9 @@
 <text-status mode="sse" status="{{.Status.Status}}">
     <strong data-key="message">{{.Status.Message}}</strong>
     <div class="action-bar">
-        <a href="" hidden>{{T "TextItemRefreshForWordcount"}}</a>
-        <a href="/texts/{{.ID}}/status" rel="status">{{T "TextItemSeeStatus"}}</a>
-        <a href="/suggestions?textID={{.ID}}" rel="search" hidden>{{T "TextItemGetSuggestions"}}</a>
+        <a href="" hidden>{{T "TextsItemRefreshForWordcount"}}</a>
+        <a href="/texts/{{.ID}}/status" rel="status">{{T "TextsItemSeeStatus"}}</a>
+        <a href="/suggestions?textID={{.ID}}" rel="search" hidden>{{T "TextsItemGetSuggestions"}}</a>
     </div>
     <div data-live hidden>
         <p data-key="stage"></p>
@@ -21,7 +21,7 @@
 <span class="tag" data-type="{{.Status.Status}}">{{.Status.Message}}</span>
 {{if eq .Status.Status "completed"}}
 <div class="action-bar">
-    <a href="/suggestions?textID={{.ID}}" rel="search">{{T "TextItemGetSuggestions"}}</a>
+    <a href="/suggestions?textID={{.ID}}" rel="search">{{T "TextsItemGetSuggestions"}}</a>
 </div>
 {{end}}
 {{end}}

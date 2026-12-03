@@ -3,11 +3,15 @@ package home
 import (
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
+	"customcomplete/internal/routes"
+	"customcomplete/internal/texts"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
 	_ "embed"
 	"net/http"
+	"time"
 
 	"golang.org/x/text/language"
 )
@@ -18,69 +22,129 @@ var (
 )
 
 type homehandler struct {
-	cache transport.PrebakedCache
+	content map[mediatypes.Type]map[language.Tag]transport.PrebakedContent
+	meta    meta.Meta
 }
 
-func (h *homehandler) Register(mux *http.ServeMux) {
-	h.cache.RegisterOn(mux, "/{$}")
+func Meta() (meta.Meta, error) {
+	metaPath, err := meta.NewMetaPath(
+		routes.RootPath,
+		nil,
+		i18n.T(i18n.NavigationHome),
+		i18n.T(i18n.HomeMetaDescription),
+		meta.Get{
+			Responses: meta.Responses{
+				{Type: mediatypes.HTML},
+				{Type: mediatypes.LinksetJSON},
+				{Type: mediatypes.Linkset},
+			},
+			CacheControl: meta.CachePublic(time.Hour, 24*time.Hour),
+		},
+		meta.Links{
+			meta.NewMetaLink(
+				weblinking.Collection,
+				texts.CollectionPath,
+				i18n.T(i18n.DocsDocHomeRelTextsCollection),
+			),
+			meta.NewMetaLink(
+				weblinking.Search,
+				routes.SuggestionsPath,
+				i18n.T(i18n.DocsDocHomeRelSuggestions),
+			),
+			meta.NewMetaLink(
+				weblinking.ServiceDoc,
+				routes.DocsPath,
+				i18n.T(i18n.DocsServiceDocDescription),
+			),
+			meta.NewMetaLink(
+				weblinking.ServiceDesc,
+				routes.DocsSpecsPath,
+				i18n.T(i18n.DocsServiceDescDescription),
+			),
+		},
+		meta.MetaPathConfig{
+			DocPath:  routes.DocsPath.Join("home"),
+			SpecPath: routes.DocsSpecsPath,
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return meta.Meta{routes.RootPath: metaPath}, nil
 }
 
-func NewHandler(baseTemplates *ui.BaseTemplates) (*homehandler, error) {
+func (h *homehandler) Register(mux *transport.Mux) {
+	root := h.meta.MustPath(routes.RootPath)
+	mux.HandleOptions(root, h.options)
+	mux.HandleGet(root, h.get)
+}
 
-	handler := &homehandler{}
+func NewHandler(baseTemplates *ui.BaseTemplates, m meta.Meta) (*homehandler, error) {
+	content := map[mediatypes.Type]map[language.Tag]transport.PrebakedContent{
+		mediatypes.HTML:        make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+		mediatypes.LinksetJSON: make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+		mediatypes.Linkset:     make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+	}
+	data := make(map[language.Tag]any, len(i18n.SupportedLanguages))
 
-	home := weblinking.RootPath
+	for _, langTag := range i18n.SupportedLanguages {
+		metaGet := m.MustGet(routes.RootPath, langTag)
 
-	links := make(map[language.Tag]weblinking.Links)
-	escape := make(map[language.Tag]weblinking.Link)
-	data := make(map[language.Tag]any)
-	for _, lang := range i18n.SupportedLanguages {
-		T := i18n.Func(lang)
-
-		texts := weblinking.New(weblinking.Item, home.Join("texts")).WithTitle(T(i18n.NavigationTextCollection))
-		suggestions := weblinking.New(weblinking.Item, home.Join("suggestions")).WithTitle(T(i18n.NavigationSuggestions))
-		docs := weblinking.New(weblinking.Item, home.Join("docs")).WithTitle(T(i18n.NavigationDocumentation))
-		serviceDoc := weblinking.New(weblinking.ServiceDoc, home.Join("docs")).WithTitle(T(i18n.NavigationDocumentation))
-		serviceDesc := weblinking.New(weblinking.ServiceDesc, home.Join("docs", "specs")).WithTitle(T(i18n.NavigationDocumentation))
-
-		escape[lang] = weblinking.New(weblinking.Up, home)
-
-		links[lang] = weblinking.Links{
-			texts.WithType(mediatypes.HTML),
-			texts.WithType(mediatypes.Linkset),
-			texts.WithType(mediatypes.LinksetJSON),
-			suggestions.WithType(mediatypes.HTML),
-			suggestions.WithType(mediatypes.Linkset),
-			suggestions.WithType(mediatypes.LinksetJSON),
-			docs.WithType(mediatypes.HTML),
-			serviceDoc.WithType(mediatypes.HTML),
-			serviceDesc.WithType(mediatypes.OpenAPIJSON),
-		}
-
-		data[lang] = struct {
+		data[langTag] = struct {
 			Base ui.BaseDataHTML
 		}{
 			Base: ui.BaseDataHTML{
-				Title:           T(i18n.NavigationHome),
-				Lang:            lang,
-				MetaDescription: T(i18n.HomeMetaDescription),
-				Links:           links[lang],
+				Title:           metaGet.Title(),
+				Lang:            langTag,
+				MetaDescription: metaGet.Description(),
+				Links:           metaGet.WithResponseType(mediatypes.HTML).Links(nil),
 			},
 		}
+
+		linkset := metaGet.WithResponseType(mediatypes.Linkset).Links(nil).Linkset()
+		content[mediatypes.Linkset][langTag] = transport.NewPrebakedContent([]byte(linkset), mediatypes.Linkset)
+
+		linksetJSON, err := metaGet.WithResponseType(mediatypes.LinksetJSON).Links(nil).MarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		content[mediatypes.LinksetJSON][langTag] = transport.NewPrebakedContent(linksetJSON, mediatypes.LinksetJSON)
 	}
 
-	var err error
-	var content ui.Prebaked
-
-	if content, err = baseTemplates.Prebake(mediatypes.HTML, []string{tmpl}, data); err != nil {
+	htmlBytes, err := baseTemplates.Prebake(mediatypes.HTML, []string{tmpl}, data)
+	if err != nil {
 		return nil, err
-	} else {
-		handler.cache = transport.NewCache(weblinking.RootPath, escape, links).With(mediatypes.HTML, content)
+	}
+	for langTag, b := range htmlBytes {
+		content[mediatypes.HTML][langTag] = transport.NewPrebakedContent(b, mediatypes.HTML)
 	}
 
-	if handler.cache, err = handler.cache.WithLinkset(links); err != nil {
-		return nil, err
+	return &homehandler{content: content, meta: m}, nil
+}
+
+func (h *homehandler) get(w http.ResponseWriter, r *http.Request) {
+	langTag := i18n.LangTagFromContext(r.Context())
+	metaGet := h.meta.MustGet(routes.RootPath, langTag)
+
+	responseType, proceed := transport.NegotiateOr406(w, r, metaGet.Escape(), metaGet.ResponseTypes())
+	if !proceed {
+		return
+	}
+	metaGet = metaGet.WithResponseType(responseType)
+
+	content, ok := h.content[responseType][langTag]
+	if !ok {
+		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 
-	return handler, nil
+	transport.SetHeaders(w.Header(), metaGet.Headers())
+	w.Header().Set("Link", metaGet.Links(nil).String())
+	content.ServeHTTP(w, r)
+}
+
+func (h *homehandler) options(w http.ResponseWriter, r *http.Request) {
+	metaOptions := h.meta.MustOptions(routes.RootPath, i18n.LangTagFromContext(r.Context()))
+	transport.SetHeaders(w.Header(), metaOptions.Headers())
+	w.Header().Set("Link", metaOptions.Links().String())
+	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
 }

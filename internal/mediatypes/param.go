@@ -1,7 +1,7 @@
 package mediatypes
 
 import (
-	"customcomplete/internal/httpsyntax"
+	"customcomplete/internal/httparts"
 	"iter"
 	"mime"
 	"strings"
@@ -64,7 +64,7 @@ func (p parameters) Get(targetName string) (string, bool) {
 // yields all keys and unquoted, unescaped values in alphabetical order
 func (p parameters) All() iter.Seq2[string, string] {
 	return func(yield func(string, string) bool) {
-		for _, segment := range httpsyntax.SplitList(string(p), ';') {
+		for _, segment := range httparts.SplitList(string(p), ';') {
 
 			name, value, ok := strings.Cut(segment, "=")
 			if !ok {
@@ -79,7 +79,7 @@ func (p parameters) All() iter.Seq2[string, string] {
 
 // unqotes, unescapes a parameter-value
 func cleanValue(raw string) string {
-	raw = strings.Trim(raw, httpsyntax.HTTP_OWS)
+	raw = strings.Trim(raw, httparts.HTTP_OWS)
 	if len(raw) < 2 || raw[0] != '"' {
 		//value not quoted
 		return raw

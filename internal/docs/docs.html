@@ -1,4 +1,4 @@
-{{define "docs_attachement"}}
+{{define "docs_attachment"}}
 <div class="attachment">
     <a href="{{.Path}}" aria-hidden="true" tabindex="-1" type="{{.Type}}">
         {{template "partials_icon-attachment-plain-text"}}
@@ -12,13 +12,100 @@
             </strong>
         </p>
         <p>
-            {{T "CommonAttachementMetaJSON"}}{{if .FileSizeFmt}}, {{.FileSizeFmt}}{{end}}
+            {{.TypeMeta.Label}}{{if .FileSizeFmt}}, {{.FileSizeFmt}}{{end}}
         </p>
         <p>
-            <a href="{{.Path}}" type="{{.Type}}" download="{{.Filename}}.json">
-                {{T "CommonAttachementDownload"}}
+            <a href="{{.Path}}?download" type="{{.Type}}" download="{{.Filename}}.{{.TypeMeta.Extension}}">
+                {{T "CommonActionDownload"}}
             </a>
         </p>
     </div>
 </div>
+{{end}}
+
+{{define "docs_linkrels"}}
+<table>
+    <caption>
+        {{T "DocsDocLinkrelsCaption" .Context}}
+    </caption>
+    <thead>
+        <tr>
+            <th scope="col">{{T "DocsDocLinkrelsHeadRelation"}}</th>
+            <th scope="col">{{T "DocsDocLinkrelsHeadTitle"}}</th>
+            <th scope="col">{{T "DocsDocLinkrelsHeadDescription"}}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {{range .Links}}
+        <tr>
+            <th scope="row">
+                {{if .RelLink}}
+                <a href="{{.RelLink}}"><code>{{.Rel}}</code></a>
+                {{else}}
+                <code>{{.Rel}}</code>
+                {{end}}
+            </th>
+            <td>
+                {{if not .TargetDoc.IsZero}}
+                <a href="{{.TargetDoc}}">{{.Title}}</a>
+                {{else}}
+                {{.Title}}
+                {{end}}
+            </td>
+            <td>{{.Description}}</td>
+        </tr>
+        {{end}}
+    </tbody>
+</table>
+{{end}}
+
+{{define "docs_responsetypes"}}
+<table>
+    <caption>
+        {{T "DocsDocResponseTypesCaption" .Context}}
+    </caption>
+    <thead>
+        <tr>
+            <th scope="col">{{T "DocsDocResponseTypesHeadType"}}</th>
+            <th scope="col">{{T "DocsDocResponseTypesHeadLabel"}}</th>
+            <th scope="col">{{T "DocsDocCacheControl"}}</th>
+            <th scope="col">{{T "DocsDocSchema"}}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {{range .Rows}}
+        <tr>
+            <th scope="row"><code>{{.Type.String}}</code></th>
+            <td>{{.Label}}</td>
+            <td>{{with .CacheControl}}<code>{{.}}</code>{{end}}</td>
+            <td>{{with .Schema}}<a href="{{.Path}}" type="{{.Type}}">{{.Filename}}</a>{{end}}</td>
+        </tr>
+        {{end}}
+    </tbody>
+</table>
+{{end}}
+
+{{define "docs_fields"}}
+<table>
+    <thead>
+        <tr>
+            <th scope="col">{{T "DocsDocFieldsHeadName"}}</th>
+            <th scope="col">{{T "DocsDocFieldsHeadRequired"}}</th>
+            <th scope="col">{{T "DocsDocFieldsHeadType"}}</th>
+            <th scope="col">{{T "DocsDocFieldsHeadConstraints"}}</th>
+            <th scope="col">{{T "DocsDocFieldsHeadDescription"}}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {{range .}}
+        <tr>
+            <th scope="row"><code>{{.Name}}</code></th>
+            <td>{{.Required}}</td>
+            <td>{{with .Type}}<code>{{.}}</code>{{end}}</td>
+            <td>{{range $i, $c := .Constraints}}{{if $i}}, {{end}}{{$c}}{{end}}</td>
+            <td>{{.Description}}</td>
+        </tr>
+        {{end}}
+    </tbody>
+</table>
 {{end}}

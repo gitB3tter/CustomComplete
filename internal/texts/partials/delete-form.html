@@ -2,12 +2,12 @@
 <aside data-type="warning">
     <span aria-hidden="true">!</span>
     <strong>
-        <span class="visually-hidden">{{T "Warning"}}: </span>
+        <span class="visually-hidden">{{T "CommonNotificationWarning"}}: </span>
         {{T "CommonWarningNoUndo"}}
     </strong>
 </aside>
 <p>
-    {{T "TextDeleteFormWarningPermanent" .Name}}
+    {{T "TextsDeleteFormWarningPermanent" .Name}}
 </p>
 {{end}}
 
@@ -15,7 +15,7 @@
 <form method="post" action="/texts/{{.ID}}/delete" data-method="delete">
     {{template "partials_hidden-etag" .ETagStrong}}
     <button type="submit">
-        {{T "TextDeleteFormActionLabel"}}
+        {{T "TextsDeleteFormActionLabel"}}
     </button>
 </form>
 {{end}}

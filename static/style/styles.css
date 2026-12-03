@@ -501,12 +501,12 @@
 
     /*backlink*/
 
-    body > a:first-of-type:is([rel~="up"], [rel~="collection"]) {
+    body > a:first-of-type:is([rel~="up"], [rel~="collection"], [rel~="about"]) {
         gap: 0.2em;
         color: var(--cl-canvas-text);
     }
 
-    body > a:first-of-type:is([rel~="up"], [rel~="collection"])::before {
+    body > a:first-of-type:is([rel~="up"], [rel~="collection"], [rel~="about"])::before {
         content: "";
         display: inline-block;
         box-sizing: border-box;

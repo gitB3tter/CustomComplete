@@ -4,18 +4,26 @@ import (
 	"context"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
+	"customcomplete/internal/docs"
+	"customcomplete/internal/home"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/store"
 	"customcomplete/internal/suggestions"
 	"customcomplete/internal/textprocessing"
+	"customcomplete/internal/texts"
+	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
+	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -89,11 +97,16 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 		t.Errorf("get basetemplates: %v", err)
 	}
 
-	handler, err := suggestions.NewHandler(read, baseTemplates)
+	metaSuggestions, err := suggestions.Meta()
+	if err != nil {
+		t.Fatalf("suggestions meta: %v", err)
+	}
+
+	handler, err := suggestions.NewHandler(read, baseTemplates, metaSuggestions)
 	if err != nil {
 		t.Fatalf("suggestions handler: %v", err)
 	}
-	mux := http.NewServeMux()
+	mux := transport.NewMux()
 	handler.Register(mux)
 
 	tests := map[string][]string{
@@ -114,7 +127,7 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 			rec := httptest.NewRecorder()
 			query := url.Values{}
 			query.Add("text", context)
-			target := suggestions.Path.URL()
+			target := routes.SuggestionsPath.URL()
 			target.RawQuery = query.Encode()
 			r := httptest.NewRequest("GET", target.String(), nil)
 			r.Header.Add("Accept", mediatypes.LinksetJSON.String())
@@ -152,4 +165,118 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 
 	}
 
+}
+
+func TestMainMuxVerify(t *testing.T) {
+	origin, err := url.Parse("http://localhost:8080")
+	if err != nil {
+		t.Fatalf("parse origin: %v", err)
+	}
+	weblinking.Init(origin)
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	readWrite, err := store.GetReadWrite(dbPath)
+	if err != nil {
+		t.Fatalf("get readwrite db: %v", err)
+	}
+	defer readWrite.Close()
+	read, err := store.GetRead(dbPath)
+	if err != nil {
+		t.Fatalf("get read db: %v", err)
+	}
+	defer read.Close()
+
+	baseTemplates, err := ui.NewBaseTemplates()
+	if err != nil {
+		t.Fatalf("base templates: %v", err)
+	}
+
+	metaHome, err := home.Meta()
+	if err != nil {
+		t.Fatalf("home meta: %v", err)
+	}
+	metaTexts, err := texts.Meta()
+	if err != nil {
+		t.Fatalf("texts meta: %v", err)
+	}
+	metaSuggestions, err := suggestions.Meta()
+	if err != nil {
+		t.Fatalf("suggestions meta: %v", err)
+	}
+	metaDocs, err := docs.Meta()
+	if err != nil {
+		t.Fatalf("docs meta: %v", err)
+	}
+	mergedMeta, err := meta.MergeMeta(metaHome, metaTexts, metaSuggestions, metaDocs)
+	if err != nil {
+		t.Fatalf("merge meta: %v", err)
+	}
+
+	mainMux := transport.NewMux()
+
+	homeHandler, err := home.NewHandler(baseTemplates.MustFork(), mergedMeta)
+	if err != nil {
+		t.Fatalf("home handler: %v", err)
+	}
+	homeHandler.Register(mainMux)
+
+	textService := catalog.NewService(readWrite, read, progress.NewBroker(), make(chan int64, 1))
+	textsHandler, err := texts.NewHandler(textService, baseTemplates.MustFork(), mergedMeta)
+	if err != nil {
+		t.Fatalf("texts handler: %v", err)
+	}
+	textsHandler.Register(mainMux)
+
+	suggestHandler, err := suggestions.NewHandler(read, baseTemplates.MustFork(), mergedMeta)
+	if err != nil {
+		t.Fatalf("suggestions handler: %v", err)
+	}
+	suggestHandler.Register(mainMux)
+
+	docsHandler, err := docs.NewHandler(baseTemplates.MustFork(), mergedMeta)
+	if err != nil {
+		t.Fatalf("docs handler: %v", err)
+	}
+	docsHandler.Register(mainMux)
+
+	if err := mainMux.Verify(mergedMeta); err != nil {
+		t.Fatalf("mainMux.Verify failed: %v", err)
+	}
+
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodPut} {
+		req := httptest.NewRequest(method, "/texts/new", nil)
+		rec := httptest.NewRecorder()
+		mainMux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s /texts/new status = %d, want %d", method, rec.Code, http.StatusMethodNotAllowed)
+		}
+		if got := rec.Header().Get("Allow"); got != "GET, HEAD, OPTIONS" {
+			t.Errorf("%s /texts/new Allow = %q, want %q", method, got, "GET, HEAD, OPTIONS")
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/texts/new", nil)
+	rec := httptest.NewRecorder()
+	mainMux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET /texts/new status = %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	rootHandler := transport.NegotiateLanguage(mainMux)
+	rootReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	rootReq.Header.Set("Accept", mediatypes.HTML.String())
+	rootRec := httptest.NewRecorder()
+	rootHandler.ServeHTTP(rootRec, rootReq)
+	if rootRec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want %d", rootRec.Code, http.StatusOK)
+	}
+	linkHeader := rootRec.Header().Get("Link")
+	for _, want := range []string{
+		`</docs>; rel="service-doc"`,
+		`</docs/specs>; rel="service-desc"; type="application/vnd.oai.openapi+json"`,
+	} {
+		if !strings.Contains(linkHeader, want) {
+			t.Errorf("GET / Link header = %q, missing %q", linkHeader, want)
+		}
+	}
 }

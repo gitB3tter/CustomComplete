@@ -1,11 +1,13 @@
 package texts
 
 import (
-	"context"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
@@ -20,12 +22,10 @@ import (
 )
 
 var (
-	supportedTypesItem = mediatypes.Types{mediatypes.HTML, mediatypes.JSON}
 	//go:embed item.html
-	templateItem   string
-	ItemDocPath    weblinking.Path = docPath.Join("item")
-	ItemSpecPath   weblinking.Path = specPath.Join("item")
-	ItemSchemaPath weblinking.Path = schemaPath.Join("item")
+	templateItem    string
+	ItemPathPattern httpath.PathTemplate = CollectionPath.JoinParam(textID)
+	ItemSchemaPath  httpath.Path         = schemaPath.Join("item")
 )
 
 type itemData struct {
@@ -54,11 +54,7 @@ func (i itemData) schema(langTag language.Tag) schema.Root {
 	return schema.NewRoot(
 		ItemSchemaPath,
 		map[string]schema.Schema{
-			nameField: i.Name.Schema().
-				WithMeta(
-					T(i18n.TextFieldName),
-					T(i18n.TextFieldNameHint, catalog.DocumentNameMaxCodePoints),
-				),
+			nameField:     nameSchema(langTag),
 			filenameField: i.FileName.Schema(),
 			"filesize": schema.From(i.FileSize).
 				WithMaximum(filecontentsSchema.XConstraints.MaxBytes).
@@ -67,26 +63,7 @@ func (i itemData) schema(langTag language.Tag) schema.Root {
 			"filehash": i.FileHash.Schema().
 				AsReadOnly(),
 		},
-	).WithTitle(T(i18n.NavigationDocsTextsItem))
-}
-
-func TextsItemPath(docID catalog.DocumentID) weblinking.Path {
-	return CollectionPath.Join(strconv.FormatInt(int64(docID), 10))
-}
-
-func itemLinkUp(docID catalog.DocumentID, docName constraints.Label) weblinking.Link {
-	return weblinking.New(weblinking.Up, TextsItemPath(docID)).WithTitle(string(docName))
-}
-
-func itemLinkAbout(docID catalog.DocumentID, docName constraints.Label) weblinking.Link {
-	return weblinking.New(weblinking.About, TextsItemPath(docID)).WithTitle(string(docName))
-}
-
-func (h *handler) registerItem(mux *http.ServeMux) {
-	mux.Handle("GET /texts/{textID}",
-		transport.NoBody(
-			h.item,
-		))
+	).WithTitle(T(i18n.NavigationTextsItem))
 }
 
 func (h *handler) initItem(base *ui.BaseTemplates) (err error) {
@@ -94,111 +71,116 @@ func (h *handler) initItem(base *ui.BaseTemplates) (err error) {
 	return
 }
 
-func (h *handler) item(w http.ResponseWriter, r *http.Request) {
-
-	responseType, proceed := transport.NegotiateOr406(w, r, collectionLink(i18n.LangTagFromContext(r.Context())), supportedTypesItem)
-	if !proceed {
-		return
+func itemParams(docID catalog.DocumentID) map[httpath.PathParam]string {
+	return map[httpath.PathParam]string{
+		textID: strconv.FormatInt(int64(docID), 10),
 	}
-
-	docID, doc, proceed := h.getDocOrRespond(w, r)
-	if !proceed {
-		return
-	}
-
-	etagStrong := itemETagStrong(doc)
-	setItemHeaders(w.Header())
-
-	if responseType == mediatypes.JSON && transport.EtagMatchStrong(r.Header.Values("If-None-Match"), etagStrong) {
-		respondItemNotModified(r.Context(), w, docID)
-		return
-	}
-
-	langTag := i18n.LangTagFromContext(r.Context())
-
-	var err error
-	var output []byte
-	switch responseType {
-	case mediatypes.HTML:
-		var errPrecondition *transport.ErrorPrecondition
-		if noPre := consumeFlash(w, r, TextsItemPath(docID), flashDeleteNoPrecondition); noPre != "" {
-			errPrecondition = new(transport.ErrPrecondition(http.StatusPreconditionRequired, langTag))
-		} else if preFailed := consumeFlash(w, r, TextsItemPath(docID), flashDeletePreconditionFailed); preFailed != "" {
-			errPrecondition = new(transport.ErrPrecondition(http.StatusPreconditionFailed, langTag))
-		}
-		if errPrecondition != nil {
-			h.respondItemPreconditionHTML(w, r, docID, doc, errPrecondition, etagStrong)
-			return
-		}
-		output, err = h.bufferItemHTML(w, r, doc, docID, etagStrong, i18n.LangTagFromContext(r.Context()), errPrecondition)
-	case mediatypes.JSON:
-		output, err = bufferItemJSON(doc)
-	}
-	if err != nil {
-		respondInternalError(w, r, err)
-		return
-	}
-
-	writeItem(r.Context(), w, docID, doc, output, http.StatusOK, langTag, responseType)
 }
 
-func setItemHeaders(h http.Header) {
-	h.Set("Allow", "GET, HEAD, PATCH, POST, DELETE, OPTIONS")
-	h.Set("Accept-Patch", mediatypes.MergePatchJSON.String())
-	h.Set("Accept-Post", mediatypes.MultipartForm.String())
-}
-
-func (h *handler) respondItemPreconditionHTML(w http.ResponseWriter, r *http.Request, docID catalog.DocumentID, doc catalog.Document, errPrecondition *transport.ErrorPrecondition, etagStrong transport.ETagStrong) {
-
-	var output []byte
-	var err error
-
-	langTag := i18n.LangTagFromContext(r.Context())
-
-	output, err = h.bufferItemHTML(w, r, doc, docID, etagStrong, langTag, errPrecondition)
-	if err != nil {
-		respondInternalError(w, r, err)
-		return
-	}
-
-	transport.SetErrorHeaders(w.Header())
-
-	writeItem(r.Context(), w, docID, doc, output, http.StatusConflict, langTag, mediatypes.HTML)
-}
-
-func respondItemNotModified(ctx context.Context, w http.ResponseWriter, docID catalog.DocumentID) {
-	w.Header().Set("Link",
-		append(
-			weblinking.AllAlternates(TextsItemPath(docID), supportedTypesItem...),
-			itemLinks(docID)...,
-		).String(),
-	)
-	transport.WriteNoBody(ctx, w, http.StatusNotModified)
-}
-
-func writeItem(ctx context.Context, w http.ResponseWriter, docID catalog.DocumentID, doc catalog.Document, output []byte, statuscode int, langTag language.Tag, responseType mediatypes.Type) {
-
-	links := append(weblinking.Alternates(TextsItemPath(docID), langTag, responseType, supportedTypesItem...), itemLinks(docID)...)
-	if responseType == mediatypes.HTML {
-		w.Header().Set("ETag", string(transport.GetEtagWeak(output)))
-	} else {
-		w.Header().Set("ETag", string(itemETagStrong(doc)))
-		links = append(links, itemLinkJSONDescribedBy()...)
-	}
+func itemLinksWithSearch(metaGet meta.RequestGet, langTag language.Tag, docID catalog.DocumentID, doc catalog.Document) weblinking.Links {
+	links := metaGet.Links(nil)
 	if doc.Status == catalog.StatusComplete {
 		links = append(
 			links,
-			weblinking.New(weblinking.Search, weblinking.RootPath.Join("suggestions")).
+			weblinking.New(weblinking.Search, routes.RootPath.Join("suggestions").URL()).
 				WithQueryVal("textID", strconv.FormatInt(int64(docID), 10)).
 				WithTitle(i18n.Translate(langTag, i18n.SuggestionsTitleFilteredTextID, doc.Name)),
 		)
 	}
-	w.Header().Set("Link", links.String())
-	transport.Write(ctx, w, output, responseType, statuscode)
+	return links
 }
 
-func (h *handler) bufferItemHTML(w http.ResponseWriter, r *http.Request, doc catalog.Document, docID catalog.DocumentID, etagStrong transport.ETagStrong, langTag language.Tag, errPrecondition *transport.ErrorPrecondition) ([]byte, error) {
+func (h *handler) item(w http.ResponseWriter, r *http.Request) {
+	langTag := i18n.LangTagFromContext(r.Context())
+	metaGet := h.meta.MustGet(ItemPathPattern, langTag)
+
+	responseType, proceed := transport.NegotiateOr406(w, r,
+		metaGet.Escape(), metaGet.ResponseTypes())
+	if !proceed {
+		return
+	}
+	metaGet = metaGet.WithResponseType(responseType)
+
+	docID, doc, proceed := h.getDocOrRespond(w, r, metaGet.Escape())
+	if !proceed {
+		return
+	}
+	metaGet = metaGet.WithParams(itemParams(docID))
+
+	var (
+		output          []byte
+		etag            string
+		notModified     bool
+		errPrecondition *transport.ErrorPrecondition
+		err             error
+	)
+	switch responseType {
+	case mediatypes.HTML:
+		selfPath := metaGet.Path()
+		if noPre := consumeFlash(w, r, selfPath, flashDeleteNoPrecondition); noPre != "" {
+			errPrecondition = new(transport.ErrPrecondition(http.StatusPreconditionRequired, langTag))
+		} else if preFailed := consumeFlash(w, r, selfPath, flashDeletePreconditionFailed); preFailed != "" {
+			errPrecondition = new(transport.ErrPrecondition(http.StatusPreconditionFailed, langTag))
+		}
+		flash := consumeFlash(w, r, selfPath, flashCreated, flashUpdated)
+		output, err = h.bufferItemHTML(langTag, docID, doc, flash, errPrecondition)
+		if err == nil {
+			etagWeak := transport.GetEtagWeak(output)
+			etag = string(etagWeak)
+			notModified = errPrecondition == nil && transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak)
+		}
+	case mediatypes.JSON:
+		etagStrong := itemETagStrong(doc)
+		etag = string(etagStrong)
+		if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagStrong) {
+			notModified = true
+		} else {
+			output, err = json.Marshal(newItemData(doc))
+		}
+	default:
+		panic(transport.ErrUnhandledMediaType(responseType))
+	}
+	if err != nil {
+		transport.InternalError(w, r, err, metaGet.Escape())
+		return
+	}
+
+	transport.SetHeaders(w.Header(), metaGet.Headers())
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Link", itemLinksWithSearch(metaGet, langTag, docID, doc).String())
+
+	if errPrecondition != nil {
+		transport.SetErrorHeaders(w.Header())
+		transport.Write(r.Context(), w, output, responseType, http.StatusConflict)
+		return
+	}
+
+	if notModified {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	transport.Write(r.Context(), w, output, responseType, http.StatusOK)
+}
+
+func (h *handler) itemOptions(w http.ResponseWriter, r *http.Request) {
+	metaOptions := h.meta.MustOptions(ItemPathPattern, i18n.LangTagFromContext(r.Context()))
+	docID, _, proceed := h.getDocOrRespond(w, r, metaOptions.Escape())
+	if !proceed {
+		return
+	}
+	metaOptions = metaOptions.WithParams(itemParams(docID))
+
+	transport.SetHeaders(w.Header(), metaOptions.Headers())
+	w.Header().Set("Link", metaOptions.Links().String())
+	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+}
+
+func (h *handler) bufferItemHTML(langTag language.Tag, docID catalog.DocumentID, doc catalog.Document, flash string, errPrecondition *transport.ErrorPrecondition) ([]byte, error) {
 	T := i18n.Func(langTag)
+	metaGet := h.meta.MustGet(ItemPathPattern, langTag).
+		WithParams(itemParams(docID)).
+		WithResponseType(mediatypes.HTML)
 
 	return ui.BufferHTML(h.itemTemplate[langTag], struct {
 		Base ui.BaseDataHTML
@@ -213,28 +195,21 @@ func (h *handler) bufferItemHTML(w http.ResponseWriter, r *http.Request, doc cat
 	}{
 		Base: ui.BaseDataHTML{
 			Title:           string(doc.Name),
-			MetaDescription: T(i18n.TextItemMetaDescription, doc.Name),
+			MetaDescription: T(i18n.TextsItemMetaDescription, doc.Name),
 			Lang:            langTag,
 			HasError:        errPrecondition != nil,
-			Breadcrumbs: weblinking.Links{
-				weblinking.Breadcrumb(weblinking.RootPath, T(i18n.NavigationHome)),
-				collectionLink(langTag),
-			},
-			Links: itemLinks(docID),
+			Breadcrumbs:     metaGet.Ancestors(),
+			Links:           itemLinksWithSearch(metaGet, langTag, docID, doc),
 		},
 		itemData:          newItemData(doc),
 		Status:            newStatusData(doc.Status, getStatusTranslation(doc.Status, langTag)),
 		ErrorPrecondition: errPrecondition,
 		FileSizeFmt:       i18n.FormatBytesLocale(doc.Filesize, langTag),
 		WordCountFmt:      getWordcountFmt(doc.WordCount, langTag),
-		ETagStrong:        etagStrong,
-		Flash:             consumeFlash(w, r, TextsItemPath(docID), flashCreated, flashUpdated),
+		ETagStrong:        itemETagStrong(doc),
+		Flash:             flash,
 		ID:                docID,
 	})
-}
-
-func bufferItemJSON(doc catalog.Document) ([]byte, error) {
-	return json.Marshal(newItemData(doc))
 }
 
 func getWordcountFmt(wordcount int64, langTag language.Tag) string {
@@ -243,37 +218,6 @@ func getWordcountFmt(wordcount int64, langTag language.Tag) string {
 	} else {
 		return ""
 	}
-}
-
-func itemLinks(docID catalog.DocumentID) weblinking.Links {
-	return weblinking.Links{
-		weblinking.New(weblinking.Up, CollectionPath),
-		weblinking.New(weblinking.Collection, CollectionPath),
-		weblinking.New(weblinking.Self, TextsItemPath(docID)),
-		weblinking.New(weblinking.Enclosure, TextsFilePath(docID)).
-			WithType(mediatypes.TextPlain),
-		weblinking.New(weblinking.EditMedia, TextsFilePath(docID)).
-			WithType(mediatypes.TextPlain),
-		weblinking.New(weblinking.Status, TextsStatusPath(docID)),
-		weblinking.New(weblinking.EditForm, TextsEditFormPath(docID)).
-			WithType(mediatypes.HTML),
-		weblinking.New(weblinking.DeleteForm, DeleteFormPath(docID)).
-			WithType(mediatypes.HTML),
-	}
-}
-
-func itemLinkJSONDescribedBy() weblinking.Links {
-	return weblinking.Links{
-		weblinking.New(weblinking.DescribedBy, ItemDocPath).WithType(mediatypes.HTML),
-		weblinking.New(weblinking.DescribedBy, ItemSchemaPath).WithType(mediatypes.SchemaJSON),
-		weblinking.New(weblinking.DescribedBy, ItemSpecPath).WithType(mediatypes.OpenAPIJSON),
-	}
-}
-
-func respondMinimalItem(w http.ResponseWriter, ctx context.Context, doc catalog.Document, docID catalog.DocumentID, status int) {
-	w.Header().Set("ETag", string(itemETagStrong(doc)))
-	w.Header().Set("Link", append(itemLinks(docID), weblinking.AllAlternates(TextsItemPath(docID), supportedTypesItem...)...).String())
-	transport.WriteNoBody(ctx, w, status)
 }
 
 // Verify at startup that itemData is valid for gob/ETag encoding
@@ -285,19 +229,4 @@ func itemETagStrong(doc catalog.Document) transport.ETagStrong {
 		panic(err)
 	}
 	return etagStrong
-}
-
-func getStatusTranslation(status catalog.SourceStatus, langTag language.Tag) string {
-	var message i18n.Key
-	switch status {
-	case catalog.StatusPending:
-		message = i18n.TextStatusPending
-	case catalog.StatusProcessing:
-		message = i18n.TextStatusProcessing
-	case catalog.StatusFailed:
-		message = i18n.TextStatusFailed
-	case catalog.StatusComplete:
-		message = i18n.TextStatusComplete
-	}
-	return i18n.Translate(langTag, message)
 }

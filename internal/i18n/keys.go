@@ -10,15 +10,22 @@ const (
 	CommonErrorService Key = "CommonErrorService"
 	//same url href anchor label
 	CommonAnchorNewTab Key = "CommonAnchorNewTab"
+	CommonNoteThisPage Key = "CommonNoteThisPage"
+	CommonYes          Key = "CommonYes"
+	CommonNo           Key = "CommonNo"
 	//Actions
 	CommonActionCancel              Key = "CommonActionCancel"
+	CommonActionEdit                Key = "CommonActionEdit"
+	CommonActionDelete              Key = "CommonActionDelete"
 	CommonActionSaveChanges         Key = "CommonActionSaveChanges"
 	CommonActionChooseLanguage      Key = "CommonActionChooseLanguage"
 	CommonActionChooseReturn        Key = "CommonActionChooseReturn"
 	CommonActionChooseReturnApplied Key = "CommonActionChooseReturnApplied"
+	CommonActionDownload            Key = "CommonActionDownload"
 	//Warnings and Notification
 	CommonNotificationInfo     Key = "CommonNotificationInfo"
 	CommonNotificationSuccess  Key = "CommonNotificationSuccess"
+	CommonNotificationWarning  Key = "CommonNotificationWarning"
 	CommonWarningNoUndo        Key = "CommonWarningNoUndo"
 	CommonErrorSummaryTitle    Key = "CommonErrorSummaryTitle"
 	CommonErrorMessagePrefixSR Key = "CommonErrorMessagePrefixSR"
@@ -40,10 +47,11 @@ const (
 	CommonCountWordsOne Key = "CommonCountWordsOne"
 	//requires language aware formatted max words strings
 	CommonCountWordsOther Key = "CommonCountWordsOther"
-	//attachment
-	CommonAttachementMetaText Key = "CommonAttachementMetaText"
-	CommonAttachementMetaJSON Key = "CommonAttachementMetaJSON"
-	CommonAttachementDownload Key = "CommonAttachementDownload"
+
+	//Type Labels
+	CommonTypeLabelPlainText      Key = "CommonTypeLabelPlainText"
+	CommonTypeLabelMultipartForm  Key = "CommonTypeLabelMultipartForm"
+	CommonTypeLabelURLEncodedForm Key = "CommonTypeLabelURLEncodedForm"
 
 	//---
 	//Navigation
@@ -52,16 +60,11 @@ const (
 	NavigationBreadcrumb        Key = "NavigationBreadcrumb"
 	NavigationBack              Key = "NavigationBack"
 	//Pagetitles
-	NavigationHome           Key = "NavigationHome"
-	NavigationTextCollection Key = "NavigationTextCollection"
-	NavigationTextCreateForm Key = "NavigationTextCreateForm"
-	//(textitem title === name)
-	//requires Text.Name string
-	NavigationTextStatus Key = "NavigationTextStatus"
-	//requires Text.Name string
-	NavigationTextEditForm Key = "NavigationTextEditForm"
-	//requires Text.Name string
-	NavigationTextDeleteForm      Key = "NavigationTextDeleteForm"
+	NavigationHome                Key = "NavigationHome"
+	NavigationTextsCollection     Key = "NavigationTextsCollection"
+	NavigationTextsCreateForm     Key = "NavigationTextsCreateForm"
+	NavigationTextsItem           Key = "NavigationTextsItem"
+	NavigationTextsStatus         Key = "NavigationTextsStatus"
 	NavigationSuggestions         Key = "NavigationSuggestions"
 	NavigationDocumentation       Key = "NavigationDocumentation"
 	NavigationDocsSchemas         Key = "NavigationDocsSchemas"
@@ -72,8 +75,8 @@ const (
 	NavigationDocsRels            Key = "NavigationDocsRels"
 	NavigationDocsDeleteForm      Key = "NavigationDocsDeleteForm"
 	NavigationDocsSpecs           Key = "NavigationDocsSpecs"
-	NavigationDocsTextsItem       Key = "NavigationDocsTextsItem"
-	NavigationDocsTextsCollection Key = "NavigationDocsTextsCollection"
+	NavigationDocsTextsEditForm   Key = "NavigationDocsTextsEditForm"
+	NavigationDocsTextsDeleteForm Key = "NavigationDocsTextsDeleteForm"
 
 	//---
 	//HTTP
@@ -121,142 +124,155 @@ const (
 	//Texts
 	//Fields
 	//Name
-	TextFieldName Key = "TextFieldName"
+	TextsFieldName Key = "TextsFieldName"
 	//requires maxCodePoints int
-	TextFieldNameHint     Key = "TextFieldNameHint"
-	TextFieldNameRequired Key = "TextFieldNameRequired"
+	TextsFieldNameHint     Key = "TextsFieldNameHint"
+	TextsFieldNameRequired Key = "TextsFieldNameRequired"
 	//requires maxCodePoints int
-	TextFieldNameMaxCodePoints Key = "TextFieldNameMaxCodePoints"
+	TextsFieldNameMaxCodePoints Key = "TextsFieldNameMaxCodePoints"
 	//File
-	TextFieldFile Key = "TextFieldFile"
+	TextsFieldFile Key = "TextsFieldFile"
 	//requires maxBytes in MB int
-	TextFieldFileHint    Key = "TextFieldFileHint"
-	TextFieldFileMissing Key = "TextFieldFileMissing"
+	TextsFieldFileHint    Key = "TextsFieldFileHint"
+	TextsFieldFileMissing Key = "TextsFieldFileMissing"
 	//requires minWords int
-	TextFieldFileMinWords Key = "TextFieldFileMinWords"
+	TextsFieldFileMinWords Key = "TextsFieldFileMinWords"
 	//requires maxBytes in MB int
-	TextFieldFileMaxBytes            Key = "TextFieldFileMaxBytes"
-	TextFieldFileInvalidNotParseable Key = "TextFieldFileInvalidNotParseable"
-	TextFieldFileInvalidUTF8         Key = "TextFieldFileInvalidUTF8"
-	TextFieldFileInvalidTXT          Key = "TextFieldFileInvalidTXT"
+	TextsFieldFileMaxBytes            Key = "TextsFieldFileMaxBytes"
+	TextsFieldFileInvalidNotParseable Key = "TextsFieldFileInvalidNotParseable"
+	TextsFieldFileInvalidUTF8         Key = "TextsFieldFileInvalidUTF8"
+	TextsFieldFileInvalidTXT          Key = "TextsFieldFileInvalidTXT"
 	//Text
-	TextFieldText Key = "TextFieldText"
+	TextsFieldText Key = "TextsFieldText"
 	//requires wordlimit max as language-aware (decimal separator) formatted string
-	TextFieldTextHint Key = "TextFieldTextHint"
+	TextsFieldTextHint Key = "TextsFieldTextHint"
 	//requires maxBytes in MB int, advisory text no-js only (gets hidden in favor of wordcount)
-	TextFieldTextHintMB  Key = "TextFieldTextHintMB"
-	TextFieldTextMissing Key = "TextFieldTextMissing"
+	TextsFieldTextHintMB  Key = "TextsFieldTextHintMB"
+	TextsFieldTextMissing Key = "TextsFieldTextMissing"
 	//requires wordlimit min int
-	TextFieldTextMinWords Key = "TextFieldTextMinWords"
+	TextsFieldTextMinWords Key = "TextsFieldTextMinWords"
 	//requires maxBytes in MB int
-	TextFieldTextMaxBytes    Key = "TextFieldTextMaxBytes"
-	TextFieldTextInvalidUTF8 Key = "TextFieldTextInvalidUTF8"
+	TextsFieldTextMaxBytes    Key = "TextsFieldTextMaxBytes"
+	TextsFieldTextInvalidUTF8 Key = "TextsFieldTextInvalidUTF8"
 	//advise to upload file instead when typing more than max words
 	//requires maxBytes in MB int
-	TextFieldTextInfo Key = "TextFieldTextInfo"
+	TextsFieldTextInfo Key = "TextsFieldTextInfo"
 	//advisory js only
-	TextFieldTextWordsOver Key = "TextFieldTextWordsOver"
+	TextsFieldTextWordsOver Key = "TextsFieldTextWordsOver"
 
 	//api
 	//Name
-	TextFieldNameType        Key = "TextFieldNameType"
-	TextFieldNameInvalidUTF8 Key = "TextFieldNameInvalidUTF8"
+	TextsFieldNameType        Key = "TextsFieldNameType"
+	TextsFieldNameInvalidUTF8 Key = "TextsFieldNameInvalidUTF8"
 	//Filename
-	TextFieldFileNameRequired Key = "TextFieldFileNameRequired"
+	TextsFieldFileNameRequired Key = "TextsFieldFileNameRequired"
 	//requires minCodePoints int
-	TextFieldFilenameMinCodePoints Key = "TextFieldFilenameMinCodePoints"
+	TextsFieldFilenameMinCodePoints Key = "TextsFieldFilenameMinCodePoints"
 	//requires maxBytes int
-	TextFieldFilenameMaxBytes    Key = "TextFieldFilenameMaxBytes"
-	TextFieldFilenamePattern     Key = "TextFieldFilenamePattern"
-	TextFieldFilenameInvalid     Key = "TextFieldFilenameInvalid"
-	TextFieldFilenameType        Key = "TextFieldFilenameType"
-	TextFieldFilenameInvalidUTF8 Key = "TextFieldFilenameInvalidUTF8"
+	TextsFieldFilenameMaxBytes    Key = "TextsFieldFilenameMaxBytes"
+	TextsFieldFilenamePattern     Key = "TextsFieldFilenamePattern"
+	TextsFieldFilenameInvalid     Key = "TextsFieldFilenameInvalid"
+	TextsFieldFilenameType        Key = "TextsFieldFilenameType"
+	TextsFieldFilenameInvalidUTF8 Key = "TextsFieldFilenameInvalidUTF8"
 	//readonly
-	TextFieldFilesizeReadOnly Key = "TextFieldFilesizeReadOnly"
-	TextFieldFilehashReadOnly Key = "TextFieldFilehashReadOnly"
+	TextsFieldFilesizeReadOnly Key = "TextsFieldFilesizeReadOnly"
+	TextsFieldFilehashReadOnly Key = "TextsFieldFilehashReadOnly"
 
 	//collection
-	TextCollectionMetaDescription Key = "TextCollectionMetaDescription"
-	TextCollectionActionLabel     Key = "TextCollectionActionLabel"
+	TextsCollectionMetaDescription Key = "TextsCollectionMetaDescription"
+	TextsCollectionActionLabel     Key = "TextsCollectionActionLabel"
 
 	//create-form
-	TextCreateFormMetaDescription Key = "TextCreateFormMetaDescription"
-	TextCreateFormChoice          Key = "TextCreateFormChoice"
-	TextCreateFormChoiceText      Key = "TextCreateFormChoiceText"
-	TextCreateFormChoiceFile      Key = "TextCreateFormChoiceFile"
-	TextCreateFormUnselected      Key = "TextCreateFormUnselected"
-	TextCreateFormActionLabel     Key = "TextCreateFormActionLabel"
-	//fetch threw on POST, outcome unknown, append anchor with TextCreateFormErrorLabelLink
-	TextCreateFormError Key = "TextCreateFormError"
+	TextsCreateFormMetaDescription Key = "TextsCreateFormMetaDescription"
+	TextsCreateFormChoice          Key = "TextsCreateFormChoice"
+	TextsCreateFormChoiceText      Key = "TextsCreateFormChoiceText"
+	TextsCreateFormChoiceFile      Key = "TextsCreateFormChoiceFile"
+	TextsCreateFormUnselected      Key = "TextsCreateFormUnselected"
+	TextsCreateFormActionLabel     Key = "TextsCreateFormActionLabel"
+	//fetch threw on POST, outcome unknown, append anchor with TextsCreateFormErrorLabelLink
+	TextsCreateFormError Key = "TextsCreateFormError"
 	//link to Collection, tell user to check texts
-	TextCreateFormErrorLabelLink Key = "TextCreateFormErrorLabelLink"
+	TextsCreateFormErrorLabelLink Key = "TextsCreateFormErrorLabelLink"
 
 	//create
-	TextCreateFlashSuccess Key = "TextCreateFlashSuccess"
+	TextsCreateFlashSuccess Key = "TextsCreateFlashSuccess"
 
 	//item
+	TextsItemDescription Key = "TextsItemDescription"
 	//requires Text.Name string
-	TextItemMetaDescription     Key = "TextItemMetaDescription"
-	TextItemDialogDeleteKeep    Key = "TextItemDialogDeleteKeep"
-	TextItemSeeStatus           Key = "TextItemSeeStatus"
-	TextItemGetSuggestions      Key = "TextItemGetSuggestions"
-	TextItemRefreshForWordcount Key = "TextItemRefreshForWordcount"
-	TextItemManage              Key = "TextItemManage"
+	TextsItemMetaDescription     Key = "TextsItemMetaDescription"
+	TextsItemDialogDeleteKeep    Key = "TextsItemDialogDeleteKeep"
+	TextsItemSeeStatus           Key = "TextsItemSeeStatus"
+	TextsItemGetSuggestions      Key = "TextsItemGetSuggestions"
+	TextsItemRefreshForWordcount Key = "TextsItemRefreshForWordcount"
+	TextsItemManage              Key = "TextsItemManage"
+
+	//file
+	TextsFileDescription Key = "TextsFileDescription"
 
 	//status
+	TextsStatusDescription Key = "TextsStatusDescription"
 	//requires Text.Name string
-	TextStatusMetaDescription Key = "TextStatusMetaDescription"
-	TextStatusPending         Key = "TextStatusPending"
-	TextStatusProcessing      Key = "TextStatusProcessing"
-	TextStatusFailed          Key = "TextStatusFailed"
-	TextStatusComplete        Key = "TextStatusComplete"
-	TextStatusUnknown         Key = "TextStatusUnknown"
-	TextStatusView            Key = "TextStatusView"
+	TextsStatusTitle Key = "TextsStatusTitle"
+	//requires Text.Name string
+	TextsStatusMetaDescription Key = "TextsStatusMetaDescription"
+	TextsStatusPending         Key = "TextsStatusPending"
+	TextsStatusProcessing      Key = "TextsStatusProcessing"
+	TextsStatusFailed          Key = "TextsStatusFailed"
+	TextsStatusComplete        Key = "TextsStatusComplete"
+	TextsStatusUnknown         Key = "TextsStatusUnknown"
+	TextsStatusView            Key = "TextsStatusView"
 
 	//edit-form
+	TextsEditFormDescription Key = "TextsEditFormDescription"
 	//requires Text.Name string
-	TextEditFormMetaDescription Key = "TextEditFormMetaDescription"
-	TextEditFormChoice          Key = "TextEditFormChoice"
-	TextEditFormChoiceKeep      Key = "TextEditFormChoiceKeep"
-	TextEditFormChoiceText      Key = "TextEditFormChoiceText"
-	TextEditFormChoiceFile      Key = "TextEditFormChoiceFile"
-	TextEditFormFileCurrent     Key = "TextEditFormFileCurrent"
-	//fetch threw on POST, outcome unknown, append anchor with TextCreateFormErrorLabelLink
-	TextEditFormError Key = "TextEditFormError"
+	TextsEditFormTitle Key = "TextsEditFormTitle"
+	//requires Text.Name string
+	TextsEditFormMetaDescription Key = "TextsEditFormMetaDescription"
+	TextsEditFormChoice          Key = "TextsEditFormChoice"
+	TextsEditFormChoiceKeep      Key = "TextsEditFormChoiceKeep"
+	TextsEditFormChoiceText      Key = "TextsEditFormChoiceText"
+	TextsEditFormChoiceFile      Key = "TextsEditFormChoiceFile"
+	TextsEditFormFileCurrent     Key = "TextsEditFormFileCurrent"
+	//fetch threw on POST, outcome unknown, append anchor with TextsCreateFormErrorLabelLink
+	TextsEditFormError Key = "TextsEditFormError"
 	//link to Item, tell user to check item, requires Text.ID int64
-	TextEditFormErrorLabelLink Key = "TextEditFormErrorLabelLink"
+	TextsEditFormErrorLabelLink Key = "TextsEditFormErrorLabelLink"
 	//precondition/conflict
-	TextEditFormPreconditionBefore Key = "TextEditFormPreconditionBefore"
-	TextEditFormPreconditionAnchor Key = "TextEditFormPreconditionAnchor"
-	TextEditFormPreconditionAfter  Key = "TextEditFormPreconditionAfter"
-	TextEditFormActionOverwrite    Key = "TextEditFormActionOverwrite"
+	TextsEditFormPreconditionBefore Key = "TextsEditFormPreconditionBefore"
+	TextsEditFormPreconditionAnchor Key = "TextsEditFormPreconditionAnchor"
+	TextsEditFormPreconditionAfter  Key = "TextsEditFormPreconditionAfter"
+	TextsEditFormActionOverwrite    Key = "TextsEditFormActionOverwrite"
 
 	//update
-	TextUpdateFlashSuccess Key = "TextUpdateFlashSuccess"
+	TextsUpdateFlashSuccess Key = "TextsUpdateFlashSuccess"
 	//api-client
-	TextUpdatePreconditionRequired Key = "TextUpdatePreconditionRequired"
+	TextsUpdatePreconditionRequired Key = "TextsUpdatePreconditionRequired"
 	//api-client
-	TextUpdatePreconditionFailed Key = "TextUpdatePreconditionFailed"
+	TextsUpdatePreconditionFailed Key = "TextsUpdatePreconditionFailed"
 
 	//delete-form
+	TextsDeleteFormDescription Key = "TextsDeleteFormDescription"
 	//requires Text.Name string
-	TextDeleteFormMetaDescription Key = "TextDeleteFormMetaDescription"
+	TextsDeleteFormTitle Key = "TextsDeleteFormTitle"
+	//requires Text.Name string
+	TextsDeleteFormMetaDescription Key = "TextsDeleteFormMetaDescription"
 	//requires Text.Name string prended
-	TextDeleteFormWarningPermanent Key = "TextDeleteFormWarningPermanent"
-	TextDeleteFormActionLabel      Key = "TextDeleteFormActionLabel"
+	TextsDeleteFormWarningPermanent Key = "TextsDeleteFormWarningPermanent"
+	TextsDeleteFormActionLabel      Key = "TextsDeleteFormActionLabel"
 	//requires Text.Name string
 
 	//delete
 	//requires Text.Name string
-	TextDeleteFlashSuccess Key = "TextDeleteFlashSuccess"
+	TextsDeleteFlashSuccess Key = "TextsDeleteFlashSuccess"
 	//api-client
-	TextDeletePreconditionFailed Key = "TextDeletePreconditionFailed"
+	TextsDeletePreconditionFailed Key = "TextsDeletePreconditionFailed"
 	//api-client
-	TextDeletePreconditionRequired Key = "TextDeletePreconditionRequired"
+	TextsDeletePreconditionRequired Key = "TextsDeletePreconditionRequired"
 	//html
-	TextDeletePrecondition Key = "TextDeletePrecondition"
+	TextsDeletePrecondition Key = "TextsDeletePrecondition"
 	//html, shouldnt happen
-	TextDeleteNoPrecondition Key = "TextDeleteNoPrecondition"
+	TextsDeleteNoPrecondition Key = "TextsDeleteNoPrecondition"
 
 	//---
 	//Processing
@@ -269,11 +285,15 @@ const (
 	//---
 	//suggestions
 	//requires textID int(64)
-	SuggestionsTitleFilteredTextID            Key = "SuggestionsTitleFilteredTextID"
-	SuggestionsAction                         Key = "SuggestionsAction"
-	SuggestionsError                          Key = "SuggestionsError"
-	SuggestionsFilterTextError                Key = "SuggestionsFilterTextError"
-	SuggestionsFilterTextNotFound             Key = "SuggestionsFilterTextNotFound"
+	SuggestionsTitleFilteredTextID Key = "SuggestionsTitleFilteredTextID"
+	SuggestionsAction              Key = "SuggestionsAction"
+	SuggestionsError               Key = "SuggestionsError"
+	SuggestionsFilterTextError     Key = "SuggestionsFilterTextError"
+	SuggestionsFilterTextNotFound  Key = "SuggestionsFilterTextNotFound"
+	//requires no params since always String
+	SuggestionsFilterTextWrongType Key = "SuggestionsFilterTextWrongType"
+	//requires expected, actual int64
+	SuggestionsFilterTextMinimum              Key = "SuggestionsFilterTextMinimum"
 	SuggestionsFilterTextProcessingFailed     Key = "SuggestionsFilterTextProcessingFailed"
 	SuggestionsFilterTextProcessingIncomplete Key = "SuggestionsFilterTextProcessingIncomplete"
 	SuggestionsBackToLast                     Key = "SuggestionsBackToLast"
@@ -316,4 +336,84 @@ const (
 	DocsSpecsExampleTextFilename Key = "DocsSpecsExampleTextFilename"
 	DocsSpecsExampleLangTag      Key = "DocsSpecsExampleLangTag"
 	DocsSpecsExampleOtherLangTag Key = "DocsSpecsExampleOtherLangTag"
+
+	//HTML/Markdown (service-doc)
+	DocsDocLinkrelsTitle Key = "DocsDocLinkrelsTitle"
+	//requires title of context (resource) string
+	DocsDocLinkrelsCaption         Key = "DocsDocLinkrelsCaption"
+	DocsDocLinkrelsHeadRelation    Key = "DocsDocLinkrelsHeadRelation"
+	DocsDocLinkrelsHeadTitle       Key = "DocsDocLinkrelsHeadTitle"
+	DocsDocLinkrelsHeadDescription Key = "DocsDocLinkrelsHeadDescription"
+	DocsDocResponseTypesTitle      Key = "DocsDocResponseTypesTitle"
+	//requires title of context (resource) string
+	DocsDocResponseTypesCaption           Key = "DocsDocResponseTypesCaption"
+	DocsDocResponseTypesHeadType          Key = "DocsDocResponseTypesHeadType"
+	DocsDocResponseTypesHeadLabel         Key = "DocsDocResponseTypesHeadLabel"
+	DocsDocResponseTypesHeadExtension     Key = "DocsDocResponseTypesHeadExtension"
+	DocsDocResponseTypesHeadUsage         Key = "DocsDocResponseTypesHeadUsage"
+	DocsDocResponseTypesHeadNotes         Key = "DocsDocResponseTypesHeadNotes"
+	DocsDocResponseTypesHeadReference     Key = "DocsDocResponseTypesHeadReference"
+	DocsDocResponseTypesLinkset           Key = "DocsDocResponseTypesLinkset"
+	DocsDocResponseTypesLinksetJSON       Key = "DocsDocResponseTypesLinksetJSON"
+	DocsServiceDocDescription             Key = "DocsServiceDocDescription"
+	DocsServiceDescDescription            Key = "DocsServiceDescDescription"
+	DocsDocDescription                    Key = "DocsDocDescription"
+	DocsDescDescription                   Key = "DocsDescDescription"
+	DocsDocHomeDescription                Key = "DocsDocHomeDescription"
+	DocsDocHomeHTML                       Key = "DocsDocHomeHTML"
+	DocsDocHomeRelSuggestions             Key = "DocsDocHomeRelSuggestions"
+	DocsDocHomeRelTextsCollection         Key = "DocsDocHomeRelTextsCollection"
+	DocsDocTextsCollectionDescription     Key = "DocsDocTextsCollectionDescription"
+	DocsDocTextsCollectionHTML            Key = "DocsDocTextsCollectionHTML"
+	DocsDocTextsCollectionPostDescription Key = "DocsDocTextsCollectionPostDescription"
+	DocsDocTextsCollectionRelItem         Key = "DocsDocTextsCollectionRelItem"
+	DocsDocTextsCreateFormRel             Key = "DocsDocTextsCreateFormRel"
+	DocsDocTextsCreateFormRelCollection   Key = "DocsDocTextsCreateFormRelCollection"
+	DocsDocTextsItemRelCollection         Key = "DocsDocTextsItemRelCollection"
+	DocsDocTextsItemRelEnclosure          Key = "DocsDocTextsItemRelEnclosure"
+	DocsDocTextsItemRelStatus             Key = "DocsDocTextsItemRelStatus"
+	DocsDocTextsItemRelEditForm           Key = "DocsDocTextsItemRelEditForm"
+	DocsDocTextsItemRelDeleteForm         Key = "DocsDocTextsItemRelDeleteForm"
+	DocsDocTextsEditFormRelItem           Key = "DocsDocTextsEditFormRelItem"
+	DocsDocTextsDeleteFormRelItem         Key = "DocsDocTextsDeleteFormRelItem"
+	DocsDocTextsEnclosureRelItem          Key = "DocsDocTextsEnclosureRelItem"
+	DocsDocTextsStatusRelItem             Key = "DocsDocTextsStatusRelItem"
+	DocsDocMethods                        Key = "DocsDocMethods"
+	DocsDocPathParamsTitle                Key = "DocsDocPathParamsTitle"
+	DocsDocOperationsTitle                Key = "DocsDocOperationsTitle"
+	DocsDocCacheControl                   Key = "DocsDocCacheControl"
+	DocsDocSchema                         Key = "DocsDocSchema"
+	DocsDocMaxSize                        Key = "DocsDocMaxSize"
+	DocsDocPreferences                    Key = "DocsDocPreferences"
+	DocsDocRedirect                       Key = "DocsDocRedirect"
+	DocsDocFieldsHeadName                 Key = "DocsDocFieldsHeadName"
+	DocsDocFieldsHeadRequired             Key = "DocsDocFieldsHeadRequired"
+	DocsDocFieldsHeadType                 Key = "DocsDocFieldsHeadType"
+	DocsDocFieldsHeadConstraints          Key = "DocsDocFieldsHeadConstraints"
+	DocsDocFieldsHeadDescription          Key = "DocsDocFieldsHeadDescription"
+
+	//cosntraints & errors
+	DocsConstraintsNotBlank Key = "DocsConstraintsNotBlank"
+	//requires min Codepoints int
+	DocsConstraintsMinCodePoints Key = "DocsConstraintsMinCodePoints"
+	//requires max Codepoints int
+	DocsConstraintsMaxCodePoints Key = "DocsConstraintsMaxCodePoints"
+	//requires pattern string
+	DocsConstraintsPattern Key = "DocsConstraintsPattern"
+	//requires minimum int64
+	DocsConstraintsMinimum Key = "DocsConstraintsMinimum"
+	//requires maximum int64
+	DocsConstraintsMaximum Key = "DocsConstraintsMaximum"
+	//requires formatted bytes string
+	DocsConstraintsMinBytes Key = "DocsConstraintsMinBytes"
+	//requires formatted bytes string
+	DocsConstraintsMaxBytes Key = "DocsConstraintsMaxBytes"
+	//requires formatted word count string
+	DocsConstraintsMinWords Key = "DocsConstraintsMinWords"
+	//requires formatted word count string
+	DocsConstraintsMaxWords Key = "DocsConstraintsMaxWords"
+	//requires encoding string
+	DocsConstraintsEncoding     Key = "DocsConstraintsEncoding"
+	DocsConstraintsSafeFilename Key = "DocsConstraintsSafeFilename"
+	DocsConstraintsSha256Hex    Key = "DocsConstraintsSha256Hex"
 )

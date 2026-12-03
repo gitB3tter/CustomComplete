@@ -2,8 +2,10 @@ package transport
 
 import (
 	"context"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
 	"fmt"
@@ -29,14 +31,17 @@ func adjustServerOrder(supported mediatypes.Types, sent mediatypes.Type) (reorde
 	return append(reordered, lowPrio...)
 }
 
+// possible content types of error responses, in server preference order
+var ErrorTypes = mediatypes.Types{
+	mediatypes.HTML,
+	mediatypes.ProblemJSON,
+	mediatypes.JSON,
+	mediatypes.TextPlain,
+}
+
 func ResolveErrorContentType(r *http.Request) mediatypes.Type {
 
-	errorMediaTypes := mediatypes.Types{
-		mediatypes.HTML,
-		mediatypes.ProblemJSON,
-		mediatypes.JSON,
-		mediatypes.TextPlain,
-	}
+	errorMediaTypes := append(mediatypes.Types{}, ErrorTypes...)
 
 	requestType, errRequestType := mediatypes.ParseMediaType(r.Header.Get("Content-Type"))
 	hasRequestType := errRequestType == nil
@@ -75,26 +80,27 @@ func NegotiateOr406(w http.ResponseWriter, r *http.Request, escape weblinking.Li
 	return match, true
 }
 
-func NegotiateOrFallback(r *http.Request, supported mediatypes.Types, fallback mediatypes.Type) mediatypes.Type {
+func NegotiateOrFallback(r *http.Request, supported mediatypes.Types) mediatypes.Type {
+	if len(supported) == 0 {
+		panic("transport.NegotiateOrFallback: supported media types empty")
+	}
 	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
-	requestType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type"))
-	hasRequestType := err == nil
-	if hasRequestType {
+	if requestType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type")); err == nil {
 		supported = adjustServerOrder(supported, requestType)
 	}
-	negotiated, ok := supported.Negotiate(requested)
-	if ok {
+	if negotiated, ok := supported.Negotiate(requested); ok {
 		return negotiated
 	}
-	if hasRequestType && requestType.SharesSyntax(supported[0]) {
-		return supported[0]
-	}
-	return fallback
+	return supported[0]
 }
 
 func RequireAccepts(mediaType mediatypes.Type, w http.ResponseWriter, r *http.Request, escape weblinking.Link) bool {
 	_, ok := NegotiateOr406(w, r, escape, mediatypes.Types{mediaType})
 	return ok
+}
+
+func ErrUnhandledMediaType(mt mediatypes.Type) error {
+	return fmt.Errorf("unhandled negotiated media type: %s", mt)
 }
 
 // decides if the request should follow the PRG Pattern
@@ -157,7 +163,6 @@ func SetErrorHeaders(header http.Header) {
 	SetDontCache(header)
 	AddVaryOnce(header, "Accept")
 	AddVaryOnce(header, "Accept-Language")
-	ClearPreferences(header)
 }
 
 func InternalError(w http.ResponseWriter, r *http.Request, err error, escape weblinking.Link) {
@@ -174,12 +179,8 @@ func InternalError(w http.ResponseWriter, r *http.Request, err error, escape web
 		})
 }
 
-func InternalErrorGeneric(w http.ResponseWriter, r *http.Request, err error) {
-	InternalError(w, r, err, weblinking.New(weblinking.Up, weblinking.RootPath))
-}
-
 // requires negotiated type to be html
-func SeeOther(w http.ResponseWriter, r *http.Request, location weblinking.Path, message string) {
+func SeeOther(w http.ResponseWriter, r *http.Request, location httpath.Path, message string) {
 
 	ctx := r.Context()
 	langtag := i18n.LangTagFromContext(ctx)
@@ -271,7 +272,7 @@ func ContentTooLarge(w http.ResponseWriter, r *http.Request, limiFmt string, esc
 func BodyNotAllowed(w http.ResponseWriter, r *http.Request, langTag language.Tag) {
 	T := i18n.TranslateFuncFromContext(r.Context())
 
-	escapeHome := weblinking.New(weblinking.Up, weblinking.RootPath).WithTitle(T(i18n.NavigationHome))
+	escapeHome := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome))
 
 	writeError(w, r,
 		http.StatusBadRequest,

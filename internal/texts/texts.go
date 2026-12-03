@@ -4,8 +4,11 @@ import (
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/routes"
+	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/weblinking"
 	"errors"
@@ -27,10 +30,8 @@ const (
 )
 
 var (
-	postContentType mediatypes.Type = mediatypes.MultipartForm
-	specPath        weblinking.Path = weblinking.DocsSpecsPath.Join("texts")
-	schemaPath      weblinking.Path = weblinking.DocsSchemasPath.Join("texts")
-	docPath         weblinking.Path = weblinking.DocsPath.Join("texts")
+	schemaPath httpath.Path      = routes.DocsSchemasPath.Join("texts")
+	textID     httpath.PathParam = httpath.MustPathParam("textID")
 )
 
 type formFieldErrors map[string]string
@@ -50,7 +51,7 @@ func newFormFieldErrors(err error, src source, langTag language.Tag) (errsFormFi
 		//if there are multiple, only put one error
 		if _, ok := errsFormField[errField.Name]; !ok {
 			if !sourceSelected && slices.Contains(validSources, source(errField.Name)) {
-				errsFormField[sourceField] = i18n.Translate(langTag, i18n.TextCreateFormUnselected)
+				errsFormField[sourceField] = i18n.Translate(langTag, i18n.TextsCreateFormUnselected)
 				continue
 			}
 			errsFormField[errField.Name] = errField.Reason
@@ -73,7 +74,7 @@ type formData struct {
 	NameMaxCodePoints int
 	WordMax           int
 	WordMaxFmt        string
-	WordMin           int
+	WordMin           int64
 	FilesizeLimit     int64
 	FilesizeLimitMB   int64
 }
@@ -91,65 +92,6 @@ func newFormData(userData FormUserData, err error, langTag language.Tag) formDat
 	}
 }
 
-func respondNotFound(w http.ResponseWriter, r *http.Request) {
-	transport.NotFound(w, r, collectionLink(i18n.LangTagFromContext(r.Context())))
-}
-
-func respondInternalError(w http.ResponseWriter, r *http.Request, err error) {
-	transport.InternalError(w, r, err, collectionLink(i18n.LangTagFromContext(r.Context())))
-}
-
-func respondInternalErrorSubresource(w http.ResponseWriter, r *http.Request, err error, docID catalog.DocumentID, docName constraints.Label) {
-	transport.InternalError(w, r, err, itemLinkUp(docID, docName))
-}
-
-func respondBodyNotParseableItem(w http.ResponseWriter, r *http.Request, docID catalog.DocumentID, docName constraints.Label) {
-	transport.BadRequest(w, r, i18n.TranslateFuncFromContext(r.Context())(i18n.HTTPErrorBodyNotParseable), itemLinkUp(docID, docName))
-}
-
-type source string
-
-type sources []source
-
-func (srcs sources) toAny() (out []any) {
-	out = make([]any, 0, len(srcs))
-	for _, src := range srcs {
-		out = append(out, src)
-	}
-	return
-}
-
-const (
-	//nameField of field naming the resource
-	nameField = "name"
-	//name of the field for choosing to provide text(-area content) or file(-input upload)
-	sourceField = "source"
-	//name of field containing text (and value for "source" to choose text(-area content))
-	textField = "text"
-	//name of the field containing a file upload (and value for "source" to choose file(-input upload))
-	fileField     = "file"
-	filenameField = "filename"
-	//keep the text (edit-form)
-	keep source = "keep"
-	text source = source(textField)
-	file source = source(fileField)
-)
-
-var (
-	validSources = sources{
-		keep,
-		text,
-		file,
-	}
-)
-
-func resolveSource(formValue string) source {
-	if slices.Contains(validSources, source(formValue)) {
-		return source(formValue)
-	}
-	return ""
-}
-
 func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag language.Tag, escape weblinking.Link, allowedSources sources) (userData FormUserData, filename string, contents []byte, errSource error, proceed bool) {
 	err := r.ParseMultipartForm(maxPayloadSize)
 	if err != nil {
@@ -164,7 +106,9 @@ func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag
 	defer r.MultipartForm.RemoveAll()
 
 	userData.Name = r.PostFormValue(nameField)
-	userData.Source = resolveSource(r.PostFormValue(sourceField))
+	if slices.Contains(validSources, source(r.PostFormValue(sourceField))) {
+		userData.Source = source(r.PostFormValue(sourceField))
+	}
 	userData.Text = r.PostFormValue(textField)
 
 	switch userData.Source {
@@ -200,61 +144,79 @@ func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag
 	return userData, filename, contents, nil, true
 }
 
-func (h *handler) getDocOrRespond(w http.ResponseWriter, r *http.Request) (docID catalog.DocumentID, doc catalog.Document, proceed bool) {
-	if docID, proceed = catalog.ParseDocumentIDFromString(r.PathValue("textID")); !proceed {
-		respondNotFound(w, r)
+func (h *handler) getDocOrRespond(w http.ResponseWriter, r *http.Request, escape weblinking.Link) (docID catalog.DocumentID, doc catalog.Document, proceed bool) {
+	var err error
+	if docID, err = catalog.ParseDocumentID(r.PathValue(string(textID))); err != nil {
+		transport.NotFound(w, r, escape)
 		return
 	}
 
-	var err error
 	if doc, err = h.service.GetDocument(docID); err != nil {
 		if errs.HasCode(err, errs.CodeNotFound) {
-			respondNotFound(w, r)
+			transport.NotFound(w, r, escape)
 		} else {
-			respondInternalError(w, r, err)
+			transport.InternalError(w, r, err, escape)
 		}
 	}
 	proceed = err == nil
 	return
 }
 
-func codedOrRespond(w http.ResponseWriter, r *http.Request, err error) (errs.Coded, bool) {
+func codedOrRespond(w http.ResponseWriter, r *http.Request, err error, escape weblinking.Link) (errs.Coded, bool) {
 	errCoded, ok := errors.AsType[*errs.Coded](err)
 	if !ok {
-		respondInternalError(w, r, err)
+		transport.InternalError(w, r, err, escape)
+		return errs.Coded{}, false
 	}
-	return *errCoded, ok
+	return *errCoded, true
 }
 
-func codedOrRespondSubresource(w http.ResponseWriter, r *http.Request, err error, docID catalog.DocumentID, docName constraints.Label) (errs.Coded, bool) {
-	errCoded, ok := errors.AsType[*errs.Coded](err)
-	if !ok {
-		respondInternalErrorSubresource(w, r, err, docID, docName)
-	}
-	return *errCoded, ok
+// fields
+// name of the field for choosing to provide text(-area content) or file(-input upload)
+const sourceField = "source"
+
+type source string
+
+const (
+	keep source = "keep"
+	text source = source(textField)
+	file source = source(fileField)
+)
+
+type sources []source
+
+var validSources = sources{
+	keep,
+	text,
+	file,
 }
 
-func mapFilenameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
-	T := i18n.Func(langTag)
-	var reason string
-	switch errCoded.Code() {
-	case errs.CodeMinCodePoints:
-		reason = T(i18n.TextFieldFilenameMinCodePoints, errs.ParamOr(errCoded, errs.Limit, constraints.SafeFileNameMinCodePoints))
-	case errs.CodeMaxBytes:
-		reason = T(i18n.TextFieldFilenameMaxBytes, errs.ParamOr(errCoded, errs.Limit, constraints.SafeFileNameMaxBytes))
-	case errs.CodePattern:
-		reason = T(i18n.TextFieldFilenamePattern)
-	case errs.CodeInvalid:
-		p := errCoded.Params()
-		if p[errs.Encoding] == "utf-8" {
-			reason = T(i18n.TextFieldFileInvalidUTF8)
-		} else {
-			reason = T(i18n.CommonErrorUnknown)
-		}
-	default:
-		reason = T(i18n.CommonErrorUnknown)
+func (srcs sources) toAny() (out []any) {
+	out = make([]any, 0, len(srcs))
+	for _, src := range srcs {
+		out = append(out, src)
 	}
-	return errs.FieldFromCoded(filenameField, errCoded, reason)
+	return
+}
+
+func sourceSchema(langTag language.Tag, validSources sources) schema.Schema {
+	return schema.New(schema.String).
+		WithEnum(validSources.toAny()...).
+		WithMeta(
+			i18n.Translate(langTag, i18n.TextsEditFormChoice),
+			i18n.Translate(langTag, i18n.TextsEditFormChoice),
+		)
+}
+
+// name of field naming the resource
+const nameField = "name"
+
+func nameSchema(langTag language.Tag) schema.Schema {
+	return new(constraints.Label).Schema().
+		WithMeta(
+			i18n.Translate(langTag, i18n.TextsFieldName),
+			i18n.Translate(langTag, i18n.TextsFieldNameHint, catalog.DocumentNameMaxCodePoints),
+		)
 }
 
 func mapNameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
@@ -262,13 +224,40 @@ func mapNameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
 	var reason string
 	switch errCoded.Code() {
 	case errs.CodeMaxCodePoints:
-		reason = T(i18n.TextFieldNameMaxCodePoints)
+		reason = T(i18n.TextsFieldNameMaxCodePoints, errs.ParamOr(errCoded, errs.Limit, catalog.DocumentNameMaxCodePoints))
 	case errs.CodeRequired:
-		reason = T(i18n.TextFieldNameRequired)
+		reason = T(i18n.TextsFieldNameRequired)
 	default:
 		reason = T(i18n.CommonErrorUnknown)
 	}
 	return errs.FieldFromCoded(nameField, errCoded, reason)
+}
+
+// name of field containing text (and value for "source" to choose text(-area content))
+const textField = "text"
+
+func textSchema(langTag language.Tag) schema.Schema {
+	return new(catalog.SourceContents).Schema().
+		WithMeta(
+			i18n.Translate(langTag, i18n.TextsFieldText),
+			i18n.Translate(langTag, i18n.TextsFieldTextHint, message.NewPrinter(langTag).Sprintf("%d", textMaxWords)),
+		)
+}
+
+// name of the field containing a file upload (and value for "source" to choose file(-input upload))
+const fileField = "file"
+
+func fileSchema(langTag language.Tag) schema.Schema {
+	return new(catalog.SourceContents).Schema().
+		WithContentMediaType(mediatypes.TextPlain).
+		WithMeta(
+			i18n.Translate(langTag, i18n.TextsFieldFile),
+			i18n.Translate(langTag, i18n.TextsFieldFileHint, constraints.MaxFileSizeMB),
+		)
+}
+
+func mapFileError(langTag language.Tag, errCoded errs.Coded) errs.Field {
+	return mapContentsError(langTag, fileField, errCoded, i18n.TextsFieldFileMissing, i18n.TextsFieldFileMinWords, i18n.TextsFieldFileMaxBytes, i18n.TextsFieldFileInvalidUTF8)
 }
 
 func mapSourceContentsError(langTag language.Tag, allowed sources, actual source, errCoded errs.Coded) errs.Field {
@@ -276,13 +265,13 @@ func mapSourceContentsError(langTag language.Tag, allowed sources, actual source
 	case file:
 		return mapFileError(langTag, errCoded)
 	case text:
-		return mapContentsError(langTag, errCoded, i18n.TextFieldTextMissing, i18n.TextFieldTextMinWords, i18n.TextFieldTextMaxBytes, i18n.TextFieldTextInvalidUTF8)
+		return mapContentsError(langTag, textField, errCoded, i18n.TextsFieldTextMissing, i18n.TextsFieldTextMinWords, i18n.TextsFieldTextMaxBytes, i18n.TextsFieldTextInvalidUTF8)
 	default:
-		return errs.FieldFromCoded(sourceField, errs.Enum(allowed.toAny(), actual), i18n.Translate(langTag, i18n.TextCreateFormUnselected))
+		return errs.FieldFromCoded(sourceField, errs.Enum(allowed.toAny(), actual), i18n.Translate(langTag, i18n.TextsCreateFormUnselected))
 	}
 }
 
-func mapContentsError(langTag language.Tag, errCoded errs.Coded, required, minWords, maxBytes, invalid i18n.Key) errs.Field {
+func mapContentsError(langTag language.Tag, field string, errCoded errs.Coded, required, minWords, maxBytes, invalid i18n.Key) errs.Field {
 	T := i18n.Func(langTag)
 	var reason string
 	switch errCoded.Code() {
@@ -304,11 +293,33 @@ func mapContentsError(langTag language.Tag, errCoded errs.Coded, required, minWo
 	default:
 		reason = T(i18n.CommonErrorUnknown)
 	}
-	return errs.FieldFromCoded(textField, errCoded, reason)
+	return errs.FieldFromCoded(field, errCoded, reason)
 }
 
-func mapFileError(langTag language.Tag, errCoded errs.Coded) errs.Field {
-	return mapContentsError(langTag, errCoded, i18n.TextFieldFileMissing, i18n.TextFieldFileMinWords, i18n.TextFieldFileMaxBytes, i18n.TextFieldFileInvalidUTF8)
+// For edit-/create-form derived, explicitly settable via PATCH
+const filenameField = "filename"
+
+func mapFilenameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
+	T := i18n.Func(langTag)
+	var reason string
+	switch errCoded.Code() {
+	case errs.CodeMinCodePoints:
+		reason = T(i18n.TextsFieldFilenameMinCodePoints, errs.ParamOr(errCoded, errs.Limit, constraints.SafeFileNameMinCodePoints))
+	case errs.CodeMaxBytes:
+		reason = T(i18n.TextsFieldFilenameMaxBytes, errs.ParamOr(errCoded, errs.Limit, constraints.SafeFileNameMaxBytes))
+	case errs.CodePattern:
+		reason = T(i18n.TextsFieldFilenamePattern)
+	case errs.CodeInvalid:
+		p := errCoded.Params()
+		if p[errs.Encoding] == "utf-8" {
+			reason = T(i18n.TextsFieldFileInvalidUTF8)
+		} else {
+			reason = T(i18n.CommonErrorUnknown)
+		}
+	default:
+		reason = T(i18n.CommonErrorUnknown)
+	}
+	return errs.FieldFromCoded(filenameField, errCoded, reason)
 }
 
 func deriveFilename(docName constraints.Label, fileheaderName string, contents []byte) constraints.SafeFilename {

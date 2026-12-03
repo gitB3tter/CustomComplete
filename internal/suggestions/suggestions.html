@@ -4,7 +4,7 @@
 <p>
     {{T "SuggestionsNoTexts"}}.
 </p>
-<a href="/texts/new">{{T "NavigationTextCreateForm"}}</a>
+<a href="/texts/new">{{T "NavigationTextsCreateForm"}}</a>
 {{template "partials_banner-notification-end"}}
 {{end}}
 {{if .InternalError}}
@@ -36,7 +36,7 @@
         <input type="hidden" name="limit" value="{{.Limit}}">
         <div class="form-group">
             <label for="text">
-                {{T "TextFieldText"}}
+                {{T "TextsFieldText"}}
             </label>
             <textarea name="text" spellcheck="false" aria-required="true" id="text">{{.Text}}</textarea>
         </div>
@@ -61,7 +61,7 @@
 
         <div class="action-bar">
             <button type="submit" formaction="/texts/new">
-                {{T "NavigationTextCreateForm"}}
+                {{T "NavigationTextsCreateForm"}}
             </button>
         </div>
     </form>

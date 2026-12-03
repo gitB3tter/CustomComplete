@@ -31,6 +31,13 @@ func Blank() Coded {
 	}
 }
 
+func Minimum(limit int64, actual int64) Coded {
+	return Coded{
+		c: CodeMinimum,
+		p: Params{Limit: limit, Actual: actual},
+	}
+}
+
 func MaxBytes(limit int64) Coded {
 	return Coded{
 		c: CodeMaxBytes,
@@ -38,28 +45,28 @@ func MaxBytes(limit int64) Coded {
 	}
 }
 
-func MinCodePoints(limit int, actual int) Coded {
+func MinCodePoints(limit int64, actual int64) Coded {
 	return Coded{
 		c: CodeMinCodePoints,
 		p: Params{Limit: limit, Actual: actual},
 	}
 }
 
-func MaxCodePoints(limit int, actual int) Coded {
+func MaxCodePoints(limit int64, actual int64) Coded {
 	return Coded{
 		c: CodeMaxCodePoints,
 		p: Params{Limit: limit, Actual: actual},
 	}
 }
 
-func MinWords(limit int, actual int) Coded {
+func MinWords(limit int64, actual int64) Coded {
 	return Coded{
 		c: CodeMinWords,
 		p: Params{Limit: limit, Actual: actual},
 	}
 }
 
-func MaxWords(limit int, actual int) Coded {
+func MaxWords(limit int64, actual int64) Coded {
 	return Coded{
 		c: CodeMaxWords,
 		p: Params{Limit: limit, Actual: actual},

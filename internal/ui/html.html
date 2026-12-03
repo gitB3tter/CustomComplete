@@ -61,11 +61,11 @@
         document.body.classList.add('js-enabled')
     </script>
     {{if .Base.Breadcrumbs}}
-    <nav aria-label='{{T "Breadcrumb"}}' data-type="breadcrumb">
+    <nav aria-label='{{T "NavigationBreadcrumb"}}' data-type="breadcrumb">
         <ol>
             {{range .Base.Breadcrumbs}}
             <li>
-                <a href="{{.Target}}" {{if .Rel}} rel="{{.Rel}}" {{end}}>{{.Title}}</a>
+                <a href="{{.Target}}" {{if and .Rel (not .Context)}} rel="{{.Rel}}" {{end}}>{{.Title}}</a>
             </li>
             {{end}}
         </ol>

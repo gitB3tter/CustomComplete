@@ -216,6 +216,19 @@ WHERE d.id = ?2
 `
 )
 
+type queries struct {
+	autocomplete struct {
+		doc []*sql.Stmt
+		all []*sql.Stmt
+	}
+	nextWord struct {
+		doc []*sql.Stmt
+		all []*sql.Stmt
+	}
+	eTagAll *sql.Stmt
+	metaDoc *sql.Stmt
+}
+
 func prepareQueries(db store.Read) (queries queries, err error) {
 	size := maxContextWords + 1
 

@@ -2,10 +2,10 @@ package suggestions
 
 import (
 	"bufio"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/textprocessing"
 	"customcomplete/internal/transport"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -30,10 +30,8 @@ func redirectCanonical(next http.HandlerFunc) http.HandlerFunc {
 
 		requestQuery.Set("text", text)
 
-		redirect := (&url.URL{
-			Path:     "/suggestions",
-			RawQuery: requestQuery.Encode(),
-		})
+		redirect := routes.SuggestionsPath.URL()
+		redirect.RawQuery = requestQuery.Encode()
 
 		transport.SetCachePublic(w.Header(), time.Hour, 0)
 

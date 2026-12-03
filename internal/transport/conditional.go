@@ -1,8 +1,9 @@
 package transport
 
 import (
+	"cmp"
 	"crypto/sha256"
-	"customcomplete/internal/httpsyntax"
+	"customcomplete/internal/httparts"
 	"customcomplete/internal/i18n"
 	"encoding/gob"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 
 	"golang.org/x/text/language"
 )
+
+const FormFieldIfMatch = "If-Match"
 
 type ETagWeak string
 
@@ -45,11 +48,11 @@ func normalizeETag(etag string) string {
 	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(etag), "W/"), `"`)
 }
 
-func ETagMatchWeak(clientEtags []string, etagWeak ETagWeak) bool {
-	serverEtagNorm := normalizeETag(string(etagWeak))
+func ETagMatchWeak[T ETagWeak | ETagStrong](clientEtags []string, etag T) bool {
+	serverEtagNorm := normalizeETag(string(etag))
 
 	for _, header := range clientEtags {
-		for _, val := range httpsyntax.SplitList(header, ',') {
+		for _, val := range httparts.SplitList(header, ',') {
 			if strings.TrimSpace(val) == "*" {
 				return true
 			}
@@ -67,7 +70,7 @@ func EtagMatchStrong(clientEtags []string, etagStrong ETagStrong) bool {
 	serverEtagNorm := normalizeETag(string(etagStrong))
 
 	for _, header := range clientEtags {
-		for _, val := range httpsyntax.SplitList(header, ',') {
+		for _, val := range httparts.SplitList(header, ',') {
 			if strings.TrimSpace(val) == "*" {
 				return true
 			}
@@ -82,6 +85,10 @@ func EtagMatchStrong(clientEtags []string, etagStrong ETagStrong) bool {
 		}
 	}
 	return false
+}
+
+func PreconditionHeaderOrForm(etagStrong ETagStrong, r *http.Request, langTag language.Tag) *ErrorPrecondition {
+	return Precondition(etagStrong, cmp.Or(r.Header.Get("If-Match"), r.FormValue(FormFieldIfMatch)), langTag)
 }
 
 func Precondition(etagStrong ETagStrong, ETagClient string, langTag language.Tag) *ErrorPrecondition {

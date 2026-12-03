@@ -1,8 +1,10 @@
 package docs
 
 import (
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
@@ -11,24 +13,24 @@ import (
 	"golang.org/x/text/language"
 )
 
-const (
-	LinkRelsPath      weblinking.Path = "/docs/rels"
-	LinkRelDeleteForm weblinking.Path = "/docs/rels/delete-form"
+var (
+	LinkRelsPath      httpath.Path = routes.DocsPath.Join("rels")
+	LinkRelDeleteForm httpath.Path = LinkRelsPath.Join("delete-form")
 )
 
 var (
 	//go:embed linkrels/delete-form.tmpl.html
 	linkRelsDeleteFormHTML string
-	linkRelsTemplatesHTML  = map[weblinking.Path][]string{
+	linkRelsTemplatesHTML  = map[httpath.Path][]string{
 		LinkRelDeleteForm: {linkRelsDeleteFormHTML},
 		LinkRelsPath:      {collectionHTML},
 	}
 )
 
 func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) {
-	escapes := make(map[weblinking.Path]map[language.Tag]weblinking.Link)
-	links := make(map[weblinking.Path]map[language.Tag]weblinking.Links)
-	data := make(map[weblinking.Path]map[language.Tag]any)
+	escapes := make(map[httpath.Path]map[language.Tag]weblinking.Link)
+	links := make(map[httpath.Path]map[language.Tag]weblinking.Links)
+	data := make(map[httpath.Path]map[language.Tag]any)
 	for path := range linkRelsTemplatesHTML {
 		escapes[path] = make(map[language.Tag]weblinking.Link)
 		links[path] = make(map[language.Tag]weblinking.Links)
@@ -37,18 +39,34 @@ func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) 
 
 	for _, langTag := range i18n.SupportedLanguages {
 		T := i18n.Func(langTag)
-		escapes[LinkRelDeleteForm][langTag] = weblinking.DocsPath.Link(weblinking.Up).WithTitle(T(i18n.NavigationDocumentation))
+		docsLink := weblinking.New(weblinking.Up, routes.DocsPath.URL()).WithTitle(T(i18n.NavigationDocumentation))
+		relsLink := weblinking.New(weblinking.Up, LinkRelsPath.URL()).WithTitle(T(i18n.NavigationDocsRels))
+		deleteFormItem := weblinking.New(weblinking.Item, LinkRelDeleteForm.URL()).WithTitle(T(i18n.NavigationDocsDeleteForm))
+
+		escapes[LinkRelsPath][langTag] = docsLink
+		escapes[LinkRelDeleteForm][langTag] = relsLink
+
+		links[LinkRelsPath][langTag] = weblinking.Links{
+			deleteFormItem,
+			weblinking.New(weblinking.Self, LinkRelsPath.URL()).WithTitle(T(i18n.NavigationDocsRels)),
+			docsLink,
+		}
+		links[LinkRelDeleteForm][langTag] = weblinking.Links{
+			weblinking.New(weblinking.Self, LinkRelDeleteForm.URL()).WithTitle(T(i18n.NavigationDocsDeleteForm)),
+			relsLink,
+		}
+
 		data[LinkRelDeleteForm][langTag] = struct {
 			Base ui.BaseDataHTML
 		}{
 			Base: ui.BaseDataHTML{
 				Title: T(i18n.NavigationDocsDeleteForm),
 				Lang:  langTag,
-				Breadcrumbs: weblinking.Links{
-					weblinking.Breadcrumb(weblinking.RootPath, T(i18n.NavigationHome)),
-					weblinking.Breadcrumb(weblinking.DocsPath, T(i18n.NavigationDocumentation)),
-					weblinking.New(weblinking.Up, LinkRelsPath).WithTitle(T(i18n.NavigationDocsRels)),
-				},
+				Breadcrumbs: weblinking.Ancestors(
+					weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome)),
+					docsLink,
+					relsLink,
+				),
 			},
 		}
 		data[LinkRelsPath][langTag] = collection{
@@ -56,13 +74,13 @@ func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) 
 				Title:           T(i18n.NavigationDocsRels),
 				MetaDescription: T(i18n.DocsRelsCollectionMetaDescription),
 				Lang:            langTag,
-				Breadcrumbs: weblinking.Links{
-					weblinking.Breadcrumb(weblinking.RootPath, T(i18n.NavigationHome)),
-					weblinking.New(weblinking.Up, weblinking.DocsPath).WithTitle(T(i18n.NavigationDocumentation)),
-				},
+				Breadcrumbs: weblinking.Ancestors(
+					weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome)),
+					docsLink,
+				),
 			},
 			Items: weblinking.Links{
-				weblinking.New(weblinking.Item, LinkRelDeleteForm).WithTitle(T(i18n.NavigationDocsDeleteForm)),
+				deleteFormItem,
 			},
 		}
 	}
@@ -70,14 +88,14 @@ func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) 
 	if contentLinkRels, err := baseTemplates.Prebake(mediatypes.HTML, linkRelsTemplatesHTML[LinkRelsPath], data[LinkRelsPath]); err != nil {
 		return err
 	} else {
-		h.cache[LinkRelsPath] = transport.NewCache(LinkRelsPath, escapes[LinkRelsPath], links[LinkRelsPath]).
+		h.cache[LinkRelsPath] = transport.NewCachePath(LinkRelsPath, escapes[LinkRelsPath], links[LinkRelsPath]).
 			With(mediatypes.HTML, contentLinkRels)
 	}
 
 	if contentLinkRelDeleteForm, err := baseTemplates.Prebake(mediatypes.HTML, linkRelsTemplatesHTML[LinkRelDeleteForm], data[LinkRelDeleteForm]); err != nil {
 		return err
 	} else {
-		h.cache[LinkRelDeleteForm] = transport.NewCache(LinkRelDeleteForm, escapes[LinkRelDeleteForm], links[LinkRelDeleteForm]).
+		h.cache[LinkRelDeleteForm] = transport.NewCachePath(LinkRelDeleteForm, escapes[LinkRelDeleteForm], links[LinkRelDeleteForm]).
 			With(mediatypes.HTML, contentLinkRelDeleteForm)
 	}
 

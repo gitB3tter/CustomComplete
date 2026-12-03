@@ -3,6 +3,7 @@ package transport
 import (
 	"customcomplete/internal/mediatypes"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -20,17 +21,37 @@ func SetContentType(w http.ResponseWriter, mt mediatypes.Type) {
 }
 
 func addHeaderValueOnce(h http.Header, key, value string) {
-	existing := h.Get(key)
-	if existing == "" {
-		h.Set(key, value)
-		return
-	}
-
-	for item := range strings.SplitSeq(existing, ",") {
-		if strings.EqualFold(strings.TrimSpace(item), value) {
-			return
+parts:
+	for part := range strings.SplitSeq(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
 		}
+		existing := h.Values(key)
+		if len(existing) == 0 {
+			h.Set(key, part)
+			continue
+		}
+		for _, val := range existing {
+			for item := range strings.SplitSeq(val, ",") {
+				if strings.EqualFold(strings.TrimSpace(item), part) {
+					continue parts
+				}
+			}
+		}
+		h.Set(key, strings.Join(existing, ", ")+", "+part)
 	}
+}
 
-	h.Set(key, existing+", "+value)
+func SetHeaders(dst, src http.Header) {
+	for key, vals := range src {
+		canonical := http.CanonicalHeaderKey(key)
+		if canonical == "Vary" {
+			for _, v := range vals {
+				AddVaryOnce(dst, v)
+			}
+			continue
+		}
+		dst[canonical] = slices.Clone(vals)
+	}
 }

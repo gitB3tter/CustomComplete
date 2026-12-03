@@ -920,7 +920,7 @@ function clearTitleErrorPrefix() {
 
     //-- blank
 
-    const selectorBlank = ':is(input[type="text"], textarea)[data-rules$="notBlank"]:valid:not(:is(:disabled, :read-only))';
+    const selectorBlank = ':is(input[type="text"], textarea)[data-rules$="not-blank"]:valid:not(:is(:disabled, :read-only))';
 
     /**
      * 
@@ -948,7 +948,7 @@ function clearTitleErrorPrefix() {
                     id: control.id,
                     code: 'required',
                     reason: defaultMessage,
-                    errors: { rule: 'notBlank' }
+                    errors: { rule: 'not-blank' }
                 };
             }
         }
@@ -1332,7 +1332,7 @@ function scrollAndFocus() {
     const stateProcessing = 'processing';
 
 
-    class TextStatus extends HTMLElement {
+    class TextsStatus extends HTMLElement {
 
         constructor() {
             super();
@@ -1604,7 +1604,7 @@ function scrollAndFocus() {
         }
 
     }
-    customElements.define('text-status', TextStatus);
+    customElements.define('text-status', TextsStatus);
 }
 
 //--custom element suggestions-enhance

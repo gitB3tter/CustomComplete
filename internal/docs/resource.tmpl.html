@@ -1,0 +1,83 @@
+{{define "body"}}
+<main>
+    <h1>{{.Base.Title}}</h1>
+    <p>{{.Description}}</p>
+
+    <dl>
+        <dt>{{T "DocsDocMethods"}}</dt>
+        <dd><code>{{.Pattern}}</code> — <code>{{.Methods}}</code></dd>
+    </dl>
+
+    {{if .PathParams}}
+    <section>
+        <h2>{{T "DocsDocPathParamsTitle"}}</h2>
+        {{template "docs_fields" .PathParams}}
+    </section>
+    {{end}}
+
+    {{if .Linkrels.Links}}
+    <section>
+        <h2>{{T "DocsDocLinkrelsTitle"}}</h2>
+        {{template "docs_linkrels" .Linkrels}}
+    </section>
+    {{end}}
+
+    {{if .Responses.Rows}}
+    <section>
+        <h2>{{T "DocsDocResponseTypesTitle"}}</h2>
+        {{template "docs_responsetypes" .Responses}}
+    </section>
+    {{end}}
+
+    {{if .Operations}}
+    <section>
+        <h2>{{T "DocsDocOperationsTitle"}}</h2>
+        {{range .Operations}}
+        <article>
+            <h3><code>{{.Method}}</code></h3>
+            <dl>
+                {{if .ContentTypes}}
+                <dt>{{T "DocsDocResponseTypesHeadType"}}</dt>
+                <dd>{{range $i, $ct := .ContentTypes}}{{if $i}}, {{end}}<code>{{$ct.String}}</code>{{end}}</dd>
+                {{end}}
+                {{if .MaxContentSizeFmt}}
+                <dt>{{T "DocsDocMaxSize"}}</dt>
+                <dd>{{.MaxContentSizeFmt}}</dd>
+                {{end}}
+                {{if .Preferences}}
+                <dt>{{T "DocsDocPreferences"}}</dt>
+                <dd>{{range $i, $p := .Preferences}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</dd>
+                {{end}}
+                {{if .RedirectTitle}}
+                <dt>{{T "DocsDocRedirect"}}</dt>
+                <dd>
+                    {{if not .RedirectDoc.IsZero}}
+                    <a href="{{.RedirectDoc}}">{{.RedirectTitle}}</a>
+                    {{else}}
+                    {{.RedirectTitle}}
+                    {{end}}
+                </dd>
+                {{end}}
+            </dl>
+            {{range .Requests}}
+            <h4><code>{{.ContentType.String}}</code> ({{.Label}})</h4>
+            {{if .Fields}}
+            {{template "docs_fields" .Fields}}
+            {{end}}
+            {{with .Schema}}
+            {{template "docs_attachment" .}}
+            {{end}}
+            {{end}}
+        </article>
+        {{end}}
+    </section>
+    {{end}}
+
+    {{with .Spec}}
+    <section>
+        <h2>{{T "DocsFiles"}}</h2>
+        {{template "docs_attachment" .}}
+    </section>
+    {{end}}
+</main>
+{{end}}

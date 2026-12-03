@@ -87,7 +87,7 @@ func (broker *Broker) Update(id int64, percentage int, message i18n.Key, args ..
 			}
 		}
 	}
-	if percentage >= 100 || message == i18n.TextStatusFailed {
+	if percentage >= 100 || message == i18n.TextsStatusFailed {
 		delete(broker.latest, id)
 	}
 }

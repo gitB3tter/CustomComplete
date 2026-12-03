@@ -107,7 +107,7 @@ func run(ctx context.Context, wlog *slog.Logger, sourceID int64, readWrite store
 			if err != nil {
 				jobSlog.ErrorContext(cleanup, "set status failed after panic", slog.Any("err", err))
 			}
-			broker.Update(sourceID, 0, i18n.TextStatusFailed)
+			broker.Update(sourceID, 0, i18n.TextsStatusFailed)
 			return
 		}
 	}()
@@ -130,14 +130,14 @@ func run(ctx context.Context, wlog *slog.Logger, sourceID int64, readWrite store
 		if _, err := readWrite.ExecContext(cleanup, `UPDATE source SET status = 'failed' WHERE id = ?`, sourceID); err != nil {
 			jobSlog.ErrorContext(cleanup, "update status failed", slog.Any("err", err))
 		}
-		broker.Update(sourceID, 0, i18n.TextStatusFailed)
+		broker.Update(sourceID, 0, i18n.TextsStatusFailed)
 		return
 	}
 
 	if _, err := readWrite.ExecContext(cleanup, `UPDATE source SET status = 'completed', wordcount = ? WHERE id = ?`, wordCount, sourceID); err != nil {
 		jobSlog.ErrorContext(cleanup, "update status completed", slog.Any("err", err))
 	}
-	broker.Update(sourceID, 100, i18n.TextStatusComplete)
+	broker.Update(sourceID, 100, i18n.TextsStatusComplete)
 	jobSlog.InfoContext(cleanup, "completed",
 		slog.Int("words", wordCount),
 		slog.Duration("duration", duration),

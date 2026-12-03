@@ -27,24 +27,25 @@ type BaseTemplates struct {
 	html        map[language.Tag]*html.Template
 	schemaJSON  map[language.Tag]*text.Template
 	openApiJSON map[language.Tag]*text.Template
+	markdown    map[language.Tag]*text.Template
 }
 
 func NewBaseTemplates() (*BaseTemplates, error) {
-	var err error
-	var html map[language.Tag]*html.Template
-	var schemaJson map[language.Tag]*text.Template
-	var openApiJson map[language.Tag]*text.Template
-
-	html, err = buildBaseTemplatesHTML()
+	html, err := buildBaseTemplatesHTML()
 	if err != nil {
 		return nil, err
 	}
-	schemaJson = buildBaseTemplatesJSON()
-	openApiJson = buildBaseTemplatesJSON()
+	markdown, err := buildBaseTemplatesMarkdown()
+	if err != nil {
+		return nil, err
+	}
+	schemaJson := buildBaseTemplatesJSON()
+	openApiJson := buildBaseTemplatesJSON()
 	baseTemplates := &BaseTemplates{
 		html:        html,
-		schemaJSON:  schemaJson,
+		markdown:    markdown,
 		openApiJSON: openApiJson,
+		schemaJSON:  schemaJson,
 	}
 	return baseTemplates, nil
 }
@@ -54,6 +55,7 @@ func (b *BaseTemplates) clone() (*BaseTemplates, error) {
 		html:        make(map[language.Tag]*html.Template, len(b.html)),
 		schemaJSON:  make(map[language.Tag]*text.Template, len(b.schemaJSON)),
 		openApiJSON: make(map[language.Tag]*text.Template, len(b.openApiJSON)),
+		markdown:    make(map[language.Tag]*text.Template, len(b.markdown)),
 	}
 
 	for lang, t := range b.html {
@@ -78,6 +80,14 @@ func (b *BaseTemplates) clone() (*BaseTemplates, error) {
 			return nil, err
 		}
 		clone.openApiJSON[lang] = c
+	}
+
+	for lang, t := range b.markdown {
+		c, err := t.Clone()
+		if err != nil {
+			return nil, err
+		}
+		clone.markdown[lang] = c
 	}
 
 	return clone, nil

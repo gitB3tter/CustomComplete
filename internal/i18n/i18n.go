@@ -3,6 +3,7 @@ package i18n
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 
 	"golang.org/x/text/language"
@@ -72,6 +73,10 @@ func Translate(langTag language.Tag, key Key, args ...any) string {
 		}
 	}
 
+	if out == "" && langTag == language.English {
+		log.Printf("key not found, lang: %s, key: %s", langTag, key)
+	}
+
 	// english fallback
 	if out == "" {
 		if val, ok := Translations[language.English][key]; ok {
@@ -89,6 +94,14 @@ func Translate(langTag language.Tag, key Key, args ...any) string {
 	}
 
 	return out
+}
+
+type TranslateFuncNoArgs func(langTag language.Tag) string
+
+func T(key Key, args ...any) TranslateFuncNoArgs {
+	return func(langTag language.Tag) string {
+		return Translate(langTag, key, args...)
+	}
 }
 
 // template-friendly translate func.
@@ -134,7 +147,6 @@ func TemplateTranslate(lang language.Tag) func(first any, rest ...any) string {
 			}
 		}
 
-		// 3. Call your real Translate function
 		return Translate(lang, key, finalArgs...)
 	}
 }

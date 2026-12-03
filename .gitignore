@@ -5,3 +5,4 @@
 customcomplete
 *.db*
 *.sqlite*
+__debug_bin*

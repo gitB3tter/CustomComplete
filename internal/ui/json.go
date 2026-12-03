@@ -61,7 +61,7 @@ func prebakeTemplatesJSON(baseTemplates map[language.Tag]*template.Template, tem
 
 		if !json.Valid(buf.Bytes()) {
 			log.Print(buf.String())
-			return nil, fmt.Errorf("template Output is not valid json: %v", err)
+			return nil, fmt.Errorf("template output is not valid json for lang %s", lang)
 		}
 		out[lang] = buf.Bytes()
 	}

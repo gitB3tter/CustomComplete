@@ -2,9 +2,11 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
+	"customcomplete/internal/meta"
+	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -35,6 +37,7 @@ const (
 
 type handler struct {
 	service            *catalog.Service
+	meta               meta.Meta
 	collectionTemplate map[language.Tag]*template.Template
 	createFormTemplate map[language.Tag]*template.Template
 	itemTemplate       map[language.Tag]*template.Template
@@ -43,37 +46,58 @@ type handler struct {
 	deleteFormTemplate map[language.Tag]*template.Template
 }
 
-func (h *handler) Register(mux *http.ServeMux) {
+func (h *handler) Register(mux *transport.Mux) {
+	collection := h.meta.MustPath(CollectionPath)
+	mux.HandleOptions(collection, h.collectionOptions)
+	mux.HandleGet(collection, h.collection)
+	mux.HandlePost(collection, h.create)
 
-	h.registerCollection(mux)
-	h.registerCreateForm(mux)
-	h.registerCreate(mux)
-	h.registerItem(mux)
-	h.registerEditForm(mux)
-	h.registerUpdate(mux)
-	h.registerDelete(mux)
-	h.registerDeleteForm(mux)
-	h.registerStatus(mux)
-	h.registerFile(mux)
+	createForm := h.meta.MustPath(CreateFormPath)
+	mux.HandleOptions(createForm, h.createFormOptions)
+	mux.HandleGet(createForm, h.createForm)
 
+	item := h.meta.MustPath(ItemPathPattern)
+	mux.HandleOptions(item, h.itemOptions)
+	mux.HandleGet(item, h.item)
+	mux.HandlePost(item, h.update)
+	mux.HandlePatch(item, h.patch)
+	mux.HandleDelete(item, h.delete)
+
+	editForm := h.meta.MustPath(EditFormPathPattern)
+	mux.HandleOptions(editForm, h.editFormOptions)
+	mux.HandleGet(editForm, h.editForm)
+
+	deleteForm := h.meta.MustPath(DeleteFormPathPattern)
+	mux.HandleOptions(deleteForm, h.deleteFormOptions)
+	mux.HandleGet(deleteForm, h.deleteForm)
+	mux.HandlePost(deleteForm, h.delete)
+
+	status := h.meta.MustPath(StatusPathPattern)
+	mux.HandleOptions(status, h.statusOptions)
+	mux.HandleGet(status, h.status)
+
+	file := h.meta.MustPath(FilePathPattern)
+	mux.HandleOptions(file, h.fileOptions)
+	mux.HandleGet(file, h.file)
+	mux.HandlePut(file, h.replaceFile)
 }
 
-func NewHandler(service *catalog.Service, baseTemplates *ui.BaseTemplates) (h *handler, err error) {
+func NewHandler(service *catalog.Service, baseTemplates *ui.BaseTemplates, meta meta.Meta) (h *handler, err error) {
 
-	h = &handler{}
-
+	h = &handler{
+		meta: meta,
+	}
 	if err := baseTemplates.WithHTML(tmplTexts); err != nil {
 		return nil, err
 	}
-
 	if err = h.initCollection(baseTemplates); err != nil {
-		return
+		return nil, err
 	}
 	if err = h.initCreateForm(baseTemplates); err != nil {
-		return
+		return nil, err
 	}
 	if err = h.initItem(baseTemplates); err != nil {
-		return
+		return nil, err
 	}
 	if err = h.initStatus(baseTemplates); err != nil {
 		return nil, err
@@ -90,24 +114,26 @@ func NewHandler(service *catalog.Service, baseTemplates *ui.BaseTemplates) (h *h
 	return h, nil
 }
 
-func consumeFlash(w http.ResponseWriter, r *http.Request, path weblinking.Path, names ...flashName) (flash string) {
+func consumeFlash(w http.ResponseWriter, r *http.Request, path httpath.Path, names ...flashName) (flash string) {
 	T := i18n.TranslateFuncFromContext(r.Context())
 	for _, cookie := range r.Cookies() {
 		if slices.ContainsFunc(names, func(n flashName) bool { return string(n) == cookie.Name }) {
 			switch cookie.Name {
 			case string(flashCreated):
-				flash = T(i18n.TextCreateFlashSuccess)
+				flash = T(i18n.TextsCreateFlashSuccess)
 			case string(flashUpdated):
-				flash = T(i18n.TextUpdateFlashSuccess)
+				flash = T(i18n.TextsUpdateFlashSuccess)
 			case string(flashDeleted):
 				name, err := url.QueryUnescape(cookie.Value)
 				if err != nil {
 					slog.WarnContext(r.Context(), fmt.Sprintf("Cookie Value %s of cookie %s not unescapeable", cookie.Value, cookie.Name))
 					name = ""
 				}
-				flash = T(i18n.TextDeleteFlashSuccess, name)
+				flash = T(i18n.TextsDeleteFlashSuccess, name)
 			case string(flashDeletePreconditionFailed):
-				flash = T(i18n.TextDeletePrecondition)
+				flash = T(i18n.TextsDeletePrecondition)
+			case string(flashDeleteNoPrecondition):
+				flash = T(i18n.TextsDeleteNoPrecondition)
 			}
 			cookie.Path = path.String()
 			cookie.MaxAge = -1

@@ -4,8 +4,10 @@ import (
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
@@ -13,43 +15,43 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
-	"slices"
 
 	"golang.org/x/text/language"
 )
 
-func (h *handler) registerUpdate(mux *http.ServeMux) {
-	mux.Handle("POST /texts/{textID}",
-		transport.LimitBody(
-			h.update,
-			mediatypes.Types{mediatypes.MultipartForm}, maxPayloadSize),
-	)
-	mux.Handle("PATCH /texts/{textID}",
-		transport.LimitBody(
-			h.patch,
-			mediatypes.Types{mediatypes.MergePatchJSON}, transport.MB(1)),
-	)
-	mux.Handle("PUT /texts/{textID}/file",
-		transport.LimitBody(
-			h.replaceFile,
-			mediatypes.Types{mediatypes.TextPlain}, constraints.MaxFileSize),
-	)
+var UpdateSchemaPath httpath.Path = schemaPath.Join("update")
+
+func updateSchema(langTag language.Tag) schema.Root {
+	T := i18n.Func(langTag)
+
+	return schema.NewRoot(UpdateSchemaPath, map[string]schema.Schema{
+		nameField: nameSchema(langTag),
+	}).
+		WithOptional(map[string]schema.Schema{
+			sourceField: sourceSchema(langTag, validSources),
+			textField:   textSchema(langTag),
+			fileField:   fileSchema(langTag),
+		}).
+		WithAdditionalProperties().
+		WithTitle(T(i18n.NavigationDocsTextsEditForm))
 }
 
 func (h *handler) update(w http.ResponseWriter, r *http.Request) {
-
 	ctx := r.Context()
 	langTag := i18n.LangTagFromContext(ctx)
 	T := i18n.Func(langTag)
+	metaPost := h.meta.MustPost(ItemPathPattern, langTag)
+	escapeParent := metaPost.Escape()
 
-	docID, doc, proceed := h.getDocOrRespond(w, r)
+	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
 	if !proceed {
 		return
 	}
+	metaPost = metaPost.WithParams(itemParams(docID))
+	itemEscape := metaPost.Escape().WithTitle(string(doc.Name))
 
-	userData, filenameRaw, contents, errSource, proceed := parseMultipartFormOrRespond(w, r, langTag, itemLinkUp(docID, doc.Name), validSources)
+	userData, filenameRaw, contents, errSource, proceed := parseMultipartFormOrRespond(w, r, langTag, itemEscape, validSources)
 	if !proceed {
 		return
 	}
@@ -58,14 +60,14 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	var errsField errs.Fields
 	var srcContents catalog.SourceContents
 	if errSource != nil {
-		errCoded, ok := codedOrRespondSubresource(w, r, errSource, docID, doc.Name)
+		errCoded, ok := codedOrRespond(w, r, errSource, itemEscape)
 		if !ok {
 			return
 		}
-		errsField.AddCoded(sourceField, errCoded, T(i18n.TextCreateFormUnselected))
+		errsField.AddCoded(sourceField, errCoded, T(i18n.TextsCreateFormUnselected))
 	} else if userData.Source != keep {
 		if srcContents, err = catalog.ParseSourceContents(contents); err != nil {
-			errCoded, ok := codedOrRespondSubresource(w, r, err, docID, doc.Name)
+			errCoded, ok := codedOrRespond(w, r, err, itemEscape)
 			if !ok {
 				return
 			}
@@ -76,10 +78,10 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	etagStrong := itemETagStrong(doc)
 
 	respondError := func(err error) {
-		h.respondUpdateErrors(w, r, docID, userData, doc, err, etagStrong)
+		h.respondUpdateErrors(w, r, docID, userData, doc, err, etagStrong, escapeParent, itemEscape)
 	}
 
-	if errPrecondition := transport.Precondition(etagStrong, r.FormValue(ui.HiddenFieldEtag), langTag); errPrecondition != nil {
+	if errPrecondition := transport.PreconditionHeaderOrForm(etagStrong, r, langTag); errPrecondition != nil {
 		respondError(errPrecondition)
 		return
 	}
@@ -87,7 +89,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 
 	var docName constraints.Label
 	if docName, err = constraints.ParseLabel(userData.Name); err != nil {
-		errCoded, ok := codedOrRespondSubresource(w, r, err, docID, doc.Name)
+		errCoded, ok := codedOrRespond(w, r, err, itemEscape)
 		if !ok {
 			return
 		}
@@ -112,41 +114,84 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.respondUpdateSuccess(w, r, docID, doc, false)
-}
+	metaItem := metaPost.ResourceGet()
+	itemPath := metaItem.Path()
+	flashCookie := &http.Cookie{
+		Name:   string(flashUpdated),
+		MaxAge: 60,
+		Path:   itemPath.String(),
+	}
 
-func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
-
-	docID, doc, proceed := h.getDocOrRespond(w, r)
-	if !proceed {
+	if transport.IsFullDocumentNavigation(r) {
+		http.SetCookie(w, flashCookie)
+		transport.SeeOther(w, r, itemPath, T(i18n.TextsUpdateFlashSuccess))
 		return
 	}
 
+	prefs := metaPost.Preferences(r.Header)
+	if prefs.Has(meta.ReturnMinimal) {
+		if mediatypes.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatypes.HTML) {
+			http.SetCookie(w, flashCookie)
+		}
+		metaPost = metaPost.WithAppliedPreferences(meta.ReturnMinimal)
+		h.writeItemMinimal(w, r, metaItem, metaPost.Headers(), docID, doc, http.StatusNoContent)
+		return
+	}
+
+	responseType := transport.NegotiateOrFallback(r, metaItem.ResponseTypes())
+	metaItem = metaItem.WithResponseType(responseType)
+	metaPost = metaPost.WithResponseType(responseType)
+	if prefs.Has(meta.ReturnRepresentation) {
+		metaPost = metaPost.WithAppliedPreferences(meta.ReturnRepresentation)
+	}
+	h.writeItemRepresentation(w, r, metaItem, metaPost.Headers(), docID, doc, responseType, metaPost.SuccessStatus())
+}
+
+func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
+	langTag := i18n.LangTagFromContext(r.Context())
+	metaPatch := h.meta.MustPatch(ItemPathPattern, langTag)
+	escapeParent := metaPatch.Escape()
+
+	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
+	if !proceed {
+		return
+	}
+	metaPatch = metaPatch.WithParams(itemParams(docID))
+	itemEscape := metaPatch.Escape().WithTitle(string(doc.Name))
+
 	etagStrong := itemETagStrong(doc)
 
-	ctx := r.Context()
-	langTag := i18n.LangTagFromContext(ctx)
-
 	if errPrecondition := transport.Precondition(etagStrong, r.Header.Get("If-Match"), langTag); errPrecondition != nil {
-		h.respondUpdateErrors(w, r, docID, FormUserData{}, doc, errPrecondition, etagStrong)
+		h.respondUpdateErrors(w, r, docID, FormUserData{}, doc, errPrecondition, etagStrong, escapeParent, itemEscape)
 		return
 	}
 
 	var mergePatch map[string]json.RawMessage
 	body, err := io.ReadAll(r.Body)
-	if err == nil {
-		err = json.Unmarshal(body, &mergePatch)
-	}
 	if err != nil {
-		respondBodyNotParseableItem(w, r, docID, doc.Name)
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			transport.ContentTooLarge(w, r, i18n.FormatBytesLocale(h.meta.MustPath(ItemPathPattern).Patch.MaxContentSize, langTag), itemEscape)
+		} else {
+			transport.BadRequest(w, r, i18n.Translate(langTag, i18n.HTTPErrorBodyNotParseable), itemEscape)
+		}
+		return
+	}
+	if err = json.Unmarshal(body, &mergePatch); err != nil {
+		transport.BadRequest(w, r, i18n.Translate(langTag, i18n.HTTPErrorBodyNotParseable), itemEscape)
 		return
 	}
 
-	handleLenient := slices.Contains(transport.ParsePreferences(r.Header), transport.HandlingLenient)
+	prefs := metaPatch.Preferences(r.Header)
+	handleLenient := prefs.Has(meta.HandlingLenient)
+	if handleLenient {
+		metaPatch = metaPatch.WithAppliedPreferences(meta.HandlingLenient)
+	} else if prefs.Has(meta.HandlingStrict) {
+		metaPatch = metaPatch.WithAppliedPreferences(meta.HandlingStrict)
+	}
 
 	writeRaw, errsField, err := parseMergePatchFields(mergePatch, doc, handleLenient, langTag)
 	if err != nil {
-		respondBodyNotParseableItem(w, r, docID, doc.Name)
+		transport.BadRequest(w, r, i18n.Translate(langTag, i18n.HTTPErrorBodyNotParseable), itemEscape)
 		return
 	}
 
@@ -160,7 +205,7 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 			filename, err = constraints.ParseSafeFilename(rawFilename)
 		}
 		if err != nil {
-			errCoded, ok := codedOrRespondSubresource(w, r, err, docID, doc.Name)
+			errCoded, ok := codedOrRespond(w, r, err, itemEscape)
 			if !ok {
 				return
 			}
@@ -174,7 +219,7 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		docName, err := constraints.ParseLabel(rawName)
 		if err != nil {
-			errCoded, ok := codedOrRespondSubresource(w, r, err, docID, doc.Name)
+			errCoded, ok := codedOrRespond(w, r, err, itemEscape)
 			if !ok {
 				return
 			}
@@ -185,7 +230,7 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(errsField) > 0 {
-		h.respondUpdateErrors(w, r, docID, FormUserData{Name: rawName}, doc, &errsField, etagStrong)
+		h.respondUpdateErrors(w, r, docID, FormUserData{Name: rawName}, doc, &errsField, etagStrong, escapeParent, itemEscape)
 		return
 	}
 
@@ -197,12 +242,25 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 			if patch.Name != nil {
 				userData.Name = string(*patch.Name)
 			}
-			h.respondUpdateErrors(w, r, docID, userData, doc, err, etagStrong)
+			h.respondUpdateErrors(w, r, docID, userData, doc, err, etagStrong, escapeParent, itemEscape)
 			return
 		}
 	}
 
-	h.respondUpdateSuccess(w, r, docID, newDoc, false)
+	metaItem := metaPatch.ResourceGet()
+	if prefs.Has(meta.ReturnMinimal) {
+		metaPatch = metaPatch.WithAppliedPreferences(meta.ReturnMinimal)
+		h.writeItemMinimal(w, r, metaItem, metaPatch.Headers(), docID, newDoc, http.StatusNoContent)
+		return
+	}
+
+	responseType := transport.NegotiateOrFallback(r, metaItem.ResponseTypes())
+	metaItem = metaItem.WithResponseType(responseType)
+	metaPatch = metaPatch.WithResponseType(responseType)
+	if prefs.Has(meta.ReturnRepresentation) {
+		metaPatch = metaPatch.WithAppliedPreferences(meta.ReturnRepresentation)
+	}
+	h.writeItemRepresentation(w, r, metaItem, metaPatch.Headers(), docID, newDoc, responseType, http.StatusOK)
 }
 
 func parseMergePatchFields(
@@ -213,10 +271,10 @@ func parseMergePatchFields(
 ) (writeRaw map[string]string, errsField errs.Fields, err error) {
 	T := i18n.Func(langTag)
 	//writeable field -> type-error message
-	write := map[string]string{nameField: T(i18n.TextFieldNameType), filenameField: T(i18n.TextFieldFilenameType)}
+	write := map[string]string{nameField: T(i18n.TextsFieldNameType), filenameField: T(i18n.TextsFieldFilenameType)}
 	writeRaw = make(map[string]string, len(write))
 	//readonly field -> error message
-	readOnly := map[string]string{"filesize": T(i18n.TextFieldFilesizeReadOnly), "filehash": T(i18n.TextFieldFilehashReadOnly)}
+	readOnly := map[string]string{"filesize": T(i18n.TextsFieldFilesizeReadOnly), "filehash": T(i18n.TextsFieldFilehashReadOnly)}
 	for key, raw := range mergePatch {
 		if message, ok := write[key]; ok {
 			switch actual := schema.JsonType(raw); actual {
@@ -228,9 +286,9 @@ func parseMergePatchFields(
 				writeRaw[key] = str
 			case schema.Null:
 				if key == nameField {
-					message = T(i18n.TextFieldNameRequired)
+					message = T(i18n.TextsFieldNameRequired)
 				} else {
-					message = T(i18n.TextFieldFileNameRequired)
+					message = T(i18n.TextsFieldFileNameRequired)
 				}
 				errsField.AddCoded(key, errs.Required(), message)
 			default:
@@ -248,7 +306,7 @@ func parseMergePatchFields(
 			continue
 		}
 		if !handleLenient {
-			errsField.AddCoded(key, errs.AdditionalProperties(), T(i18n.CommonErrorAdditionalProperties))
+			errsField.AddCoded(key, errs.AdditionalProperties(), T(i18n.CommonErrorAdditionalProperties, key))
 		}
 	}
 	return writeRaw, errsField, nil
@@ -269,169 +327,216 @@ func appendReadOnly[T comparable](handleLenient bool, errsField errs.Fields, raw
 func (h *handler) replaceFile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	langTag := i18n.LangTagFromContext(ctx)
+	T := i18n.Func(langTag)
+	metaPut := h.meta.MustPut(FilePathPattern, langTag)
+	escapeParent := metaPut.Escape()
 
-	docID, doc, proceed := h.getDocOrRespond(w, r)
+	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
 	if !proceed {
 		return
 	}
+	metaPut = metaPut.WithParams(itemParams(docID))
+	itemEscape := metaPut.Escape().WithTitle(string(doc.Name))
 
 	etagFile := transport.GetEtagStrongLiteral(string(doc.Hash))
 
 	if errPrecondition := transport.Precondition(etagFile, r.Header.Get("If-Match"), langTag); errPrecondition != nil {
-		h.respondUpdateErrors(w, r, docID, FormUserData{}, doc, errPrecondition, etagFile)
+		h.respondReplaceFileErrors(w, r, errPrecondition, etagFile, escapeParent, itemEscape)
 		return
 	}
 
-	T := i18n.Func(langTag)
 	contents, err := io.ReadAll(r.Body)
 	if err != nil {
-		transport.BadRequest(w, r, T(i18n.HTTPErrorBodyNotParseable), itemLinkUp(docID, doc.Name))
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			transport.ContentTooLarge(w, r, i18n.FormatBytesLocale(h.meta.MustPath(FilePathPattern).Put.MaxContentSize, langTag), itemEscape)
+		} else {
+			transport.BadRequest(w, r, T(i18n.HTTPErrorBodyNotParseable), itemEscape)
+		}
 		return
 	}
 	srcContents, err := catalog.ParseSourceContents(contents)
 	if err != nil {
-		errCoded, ok := codedOrRespondSubresource(w, r, err, docID, doc.Name)
+		errCoded, ok := codedOrRespond(w, r, err, itemEscape)
 		if !ok {
 			return
 		}
-		h.respondUpdateErrors(w, r, docID, FormUserData{}, doc, &errs.Fields{mapFileError(langTag, errCoded)}, etagFile)
+		h.respondReplaceFileErrors(w, r, &errs.Fields{mapFileError(langTag, errCoded)}, etagFile, escapeParent, itemEscape)
 		return
 	}
 
 	newDoc, err := h.service.UpdateDocument(docID, catalog.DocumentPatchMetadata{}, srcContents)
 	if err != nil {
-		h.respondUpdateErrors(w, r, docID, FormUserData{}, doc, err, etagFile)
+		h.respondReplaceFileErrors(w, r, err, etagFile, escapeParent, itemEscape)
 		return
 	}
 
 	newETagFile := transport.GetEtagStrongLiteral(string(newDoc.Hash))
+	transport.SetHeaders(w.Header(), metaPut.Headers())
 	w.Header().Set("ETag", string(newETagFile))
-	w.Header().Set("Link", weblinking.Links{
-		itemLinkUp(docID, newDoc.Name),
-		weblinking.New(weblinking.Self, TextsFilePath(docID)),
-	}.String())
-	transport.RespondNoContent(w)
+	w.Header().Set("Link", metaPut.Links(map[httpath.Pattern][]meta.LinkExpand{
+		ItemPathPattern: {{Title: string(newDoc.Name)}},
+	}).String())
+	transport.WriteNoBody(ctx, w, http.StatusNoContent)
 }
 
-func (h *handler) respondUpdateSuccess(w http.ResponseWriter, r *http.Request, docID catalog.DocumentID, doc catalog.Document, setContentLocation bool) {
-	updatedItemPath := TextsItemPath(docID)
+func (h *handler) writeItemMinimal(
+	w http.ResponseWriter,
+	r *http.Request,
+	metaItem meta.RequestGet,
+	headers http.Header,
+	docID catalog.DocumentID,
+	doc catalog.Document,
+	status int,
+) {
 	ctx := r.Context()
-
-	flashCookie := &http.Cookie{
-		Name:   string(flashUpdated),
-		MaxAge: 60,
-		Path:   updatedItemPath.String(),
-	}
-
 	langTag := i18n.LangTagFromContext(ctx)
-	T := i18n.Func(langTag)
+	transport.SetHeaders(w.Header(), headers)
+	w.Header().Set("ETag", string(itemETagStrong(doc)))
+	w.Header().Set("Link", itemLinksWithSearch(metaItem, langTag, docID, doc).String())
+	transport.WriteNoBody(ctx, w, status)
+}
 
-	if transport.IsFullDocumentNavigation(r) {
-		http.SetCookie(w, flashCookie)
-		transport.SeeOther(w, r, updatedItemPath, T(i18n.TextUpdateFlashSuccess))
-		return
-	}
-
-	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
-	responseType, connegOK := supportedTypesItem.Negotiate(requested)
-
-	setItemHeaders(w.Header())
-
-	preferences := transport.ParsePreferences(r.Header)
-	if !connegOK || slices.Contains(preferences, transport.ReturnMinimal) {
-		if connegOK && responseType == mediatypes.HTML {
-			http.SetCookie(w, flashCookie)
-		}
-		if slices.Contains(preferences, transport.ReturnMinimal) {
-			transport.ApplyPreference(w.Header(), transport.ReturnMinimal)
-		}
-		respondMinimalItem(w, ctx, doc, docID, http.StatusNoContent)
-		return
-	}
-
-	if slices.Contains(preferences, transport.ReturnRepresentation) {
-		transport.ApplyPreference(w.Header(), transport.ReturnRepresentation)
-	}
+func (h *handler) writeItemRepresentation(
+	w http.ResponseWriter,
+	r *http.Request,
+	metaItem meta.RequestGet,
+	headers http.Header,
+	docID catalog.DocumentID,
+	doc catalog.Document,
+	responseType mediatypes.Type,
+	status int,
+) {
+	ctx := r.Context()
+	langTag := i18n.LangTagFromContext(ctx)
 
 	var output []byte
+	var etag string
 	var err error
-	var ETagStr string
-	newEtagStrong := itemETagStrong(doc)
 	switch responseType {
 	case mediatypes.HTML:
-		output, err = h.bufferItemHTML(w, r, doc, docID, newEtagStrong, langTag, nil)
-		ETagStr = string(transport.GetEtagWeak(output))
+		output, err = h.bufferItemHTML(langTag, docID, doc, "", nil)
+		if err == nil {
+			etag = string(transport.GetEtagWeak(output))
+		}
 	case mediatypes.JSON:
-		output, err = bufferItemJSON(doc)
-		ETagStr = string(newEtagStrong)
+		output, err = json.Marshal(newItemData(doc))
+		etag = string(itemETagStrong(doc))
+	default:
+		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 	if err != nil {
-		respondInternalErrorSubresource(w, r, err, docID, doc.Name)
+		itemEscape := weblinking.New(weblinking.Up, metaItem.Path().URL()).WithTitle(string(doc.Name))
+		transport.InternalError(w, r, err, itemEscape)
 		return
 	}
 
-	if ETagStr != "" {
-		w.Header().Set("ETag", ETagStr)
-	}
-
-	if setContentLocation {
-		w.Header().Set("Content-Location", updatedItemPath.String())
-	}
-	writeItem(ctx, w, docID, doc, output, http.StatusOK, langTag, responseType)
+	transport.SetHeaders(w.Header(), headers)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Link", itemLinksWithSearch(metaItem, langTag, docID, doc).String())
+	transport.Write(ctx, w, output, responseType, status)
 }
 
-func (h *handler) respondUpdateErrors(w http.ResponseWriter, r *http.Request, docID catalog.DocumentID, userData FormUserData, doc catalog.Document, err error, etagStrong transport.ETagStrong) {
+func (h *handler) respondUpdateErrors(
+	w http.ResponseWriter,
+	r *http.Request,
+	docID catalog.DocumentID,
+	userData FormUserData,
+	doc catalog.Document,
+	err error,
+	etagStrong transport.ETagStrong,
+	escapeParent weblinking.Link,
+	itemEscape weblinking.Link,
+) {
+	respondItemError(w, r, err, etagStrong, escapeParent, itemEscape, func(langTag language.Tag) ([]byte, error) {
+		return h.bufferEditForm(langTag, docID, doc.Name, newEditFormData(userData, doc, err, etagStrong, langTag))
+	})
+}
 
-	var output []byte
+func (h *handler) respondReplaceFileErrors(
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+	etagFile transport.ETagStrong,
+	escapeParent weblinking.Link,
+	itemEscape weblinking.Link,
+) {
+	respondItemError(w, r, err, etagFile, escapeParent, itemEscape, func(langTag language.Tag) ([]byte, error) {
+		return ui.BadRequestHTML(langTag, itemEscape, formatUpdateErrorText(langTag, err))
+	})
+}
 
+func formatUpdateErrorText(langTag language.Tag, err error) string {
+	if errsField, ok := errors.AsType[*errs.Fields](err); ok {
+		return i18n.Translate(langTag, i18n.CommonErrorSummaryTitle) + "\n" + errsField.String()
+	}
+	return err.Error()
+}
+
+func respondItemError(
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+	etagStrong transport.ETagStrong,
+	escapeParent weblinking.Link,
+	itemEscape weblinking.Link,
+	htmlFn func(language.Tag) ([]byte, error),
+) {
 	var status int
 	if errPre, ok := errors.AsType[*transport.ErrorPrecondition](err); ok {
-		status = int(errPre.Status())
+		status = errPre.Status()
 	} else if _, ok := errors.AsType[*errs.Fields](err); ok {
 		status = http.StatusUnprocessableEntity
 	} else if errs.HasCode(err, errs.CodeNotFound) {
-		respondNotFound(w, r)
+		transport.NotFound(w, r, escapeParent)
 		return
 	} else {
-		respondInternalErrorSubresource(w, r, err, docID, doc.Name)
+		transport.InternalError(w, r, err, itemEscape)
 		return
 	}
 
 	ctx := r.Context()
+	langTag := i18n.LangTagFromContext(ctx)
+	T := i18n.Func(langTag)
 	responseType := transport.ResolveErrorContentType(r)
 
-	langTag := i18n.LangTagFromContext(ctx)
-	var etagStr string
+	var (
+		output    []byte
+		etag      string
+		link      string
+		renderErr error
+	)
 	switch responseType {
 	case mediatypes.HTML:
-		output, err = h.bufferEditForm(ctx, docID, newEditFormData(userData, doc, err, etagStrong, langTag))
-		etagStr = string(transport.GetEtagWeak(output))
+		output, renderErr = htmlFn(langTag)
+		if renderErr == nil {
+			etag = string(transport.GetEtagWeak(output))
+			link = itemEscape.String()
+		}
 	case mediatypes.ProblemJSON, mediatypes.JSON:
 		if errPre, ok := errors.AsType[*transport.ErrorPrecondition](err); ok {
-			output, err = transport.ProblemGeneric(errPre.Error())
+			output, renderErr = transport.ProblemGeneric(errPre.Error())
+			link = itemEscape.String()
 		} else if errsField, ok := errors.AsType[*errs.Fields](err); ok {
-			output, err = transport.ProblemFieldError(ctx, *errsField, "")
-			w.Header().Set(
-				"Link",
-				transport.ProblemErrorsPath.
-					Link(weblinking.DescribedBy).
-					WithTitle(i18n.Translate(langTag, i18n.NavigationDocumentation)).String(),
-			)
+			output, renderErr = transport.ProblemFieldError(ctx, *errsField, "")
+			link = weblinking.New(weblinking.DescribedBy, transport.ProblemErrorsPath.URL()).
+				WithTitle(T(i18n.NavigationDocumentation)).
+				String()
 		}
-		etagStr = string(etagStrong)
+		etag = string(etagStrong)
 	case mediatypes.TextPlain:
-		output = []byte(err.Error())
-		etagStr = string(etagStrong)
+		output = []byte(formatUpdateErrorText(langTag, err))
+		etag = string(etagStrong)
+		link = itemEscape.String()
+	default:
+		panic(transport.ErrUnhandledMediaType(responseType))
 	}
-	if err != nil {
-		slog.Warn("output response text item update", slog.Any("type", responseType.String()), slog.Any("error", err))
-		output = []byte(err.Error())
-		responseType = mediatypes.TextPlain
+	if renderErr != nil {
+		transport.InternalError(w, r, renderErr, itemEscape)
+		return
 	}
 
 	transport.SetErrorHeaders(w.Header())
-
-	w.Header().Set("ETag", etagStr)
-
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Link", link)
 	transport.Write(ctx, w, output, responseType, status)
 }

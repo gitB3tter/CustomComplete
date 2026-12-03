@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	MinWordsContents int = 2
+	MinWordsContents int64 = 2
 )
 
 var (

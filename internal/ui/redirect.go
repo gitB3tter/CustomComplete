@@ -1,8 +1,8 @@
 package ui
 
 import (
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/weblinking"
 	"html/template"
 
 	"golang.org/x/text/language"
@@ -15,11 +15,11 @@ var (
 type redirectPageData struct {
 	Base          BaseDataHTML
 	Message       string
-	Location      weblinking.Path
+	Location      httpath.Path
 	LocationLabel string
 }
 
-func SeeOtherHTML(lang language.Tag, message string, location weblinking.Path) ([]byte, error) {
+func SeeOtherHTML(lang language.Tag, message string, location httpath.Path) ([]byte, error) {
 	T := i18n.Func(lang)
 	return BufferHTML(templateRedirect[lang], redirectPageData{
 		Base: BaseDataHTML{

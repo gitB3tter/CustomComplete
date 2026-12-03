@@ -1,14 +1,14 @@
 package texts
 
 import (
-	"context"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"errors"
 	"net/http"
@@ -19,7 +19,8 @@ import (
 
 var (
 	//go:embed edit-form.html
-	tmplEditForm string
+	tmplEditForm        string
+	EditFormPathPattern httpath.PathTemplate = ItemPathPattern.Join("edit")
 )
 
 type EditFormData struct {
@@ -51,103 +52,91 @@ func (ed EditFormData) HasErrors() bool {
 	return ed.ErrorPrecondition != nil || len(ed.Errors) > 0
 }
 
-func TextsEditFormPath(docID catalog.DocumentID) weblinking.Path {
-	return TextsItemPath(docID).Join("edit")
-}
-
-func (h *handler) registerEditForm(mux *http.ServeMux) {
-	mux.Handle("GET /texts/{textID}/edit",
-		transport.NoBody(
-			h.editForm,
-		))
-	mux.Handle("OPTIONS /texts/{textID}/edit",
-		transport.NoBody(
-			h.editFormOptions,
-		))
-}
-
 func (h *handler) initEditForm(base *ui.BaseTemplates) (err error) {
 	h.editFormTemplate, err = base.BuildHTML(tmplEditForm)
 	return
 }
 
 func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
-
 	langTag := i18n.LangTagFromContext(r.Context())
+	metaGet := h.meta.MustGet(EditFormPathPattern, langTag)
 
-	if !transport.RequireAccepts(mediatypes.HTML, w, r, collectionLink(langTag)) {
-		return
-	}
-
-	docID, doc, proceed := h.getDocOrRespond(w, r)
+	responseType, proceed := transport.NegotiateOr406(w, r,
+		metaGet.Escape(), metaGet.ResponseTypes())
 	if !proceed {
 		return
 	}
+	metaGet = metaGet.WithResponseType(responseType)
 
-	output, err := h.bufferEditForm(r.Context(), docID, newEditFormData(
-		FormUserData{
-			Name:   string(doc.Name),
-			Source: keep,
-		}, doc, nil, itemETagStrong(doc), langTag))
+	docID, doc, proceed := h.getDocOrRespond(w, r, metaGet.Escape())
+	if !proceed {
+		return
+	}
+	metaGet = metaGet.WithParams(itemParams(docID))
+	itemEscape := metaGet.Escape().WithTitle(string(doc.Name))
+
+	var output []byte
+	var err error
+	switch responseType {
+	case mediatypes.HTML:
+		output, err = h.bufferEditForm(langTag, docID, doc.Name, newEditFormData(
+			FormUserData{
+				Name:   string(doc.Name),
+				Source: keep,
+			}, doc, nil, itemETagStrong(doc), langTag))
+	default:
+		panic(transport.ErrUnhandledMediaType(responseType))
+	}
 	if err != nil {
-		respondInternalErrorSubresource(w, r, err, docID, doc.Name)
+		transport.InternalError(w, r, err, itemEscape)
 		return
 	}
 
-	transport.AddVaryOnce(w.Header(), "Cookie")
-	w.Header().Set("Link", weblinking.Links{
-		weblinking.New(weblinking.Self, TextsEditFormPath(docID)).
-			WithTitle(i18n.Func(langTag)(i18n.NavigationTextEditForm, doc.Name)),
-		itemLinkUp(docID, doc.Name),
-	}.String())
-	etag := transport.GetEtagWeak(output)
-	w.Header().Set("ETag", string(etag))
-	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etag) {
+	transport.SetHeaders(w.Header(), metaGet.Headers())
+	w.Header().Set("Link", metaGet.Links(map[httpath.Pattern][]meta.LinkExpand{
+		ItemPathPattern: {{Title: string(doc.Name)}},
+	}).String())
+	etagWeak := transport.GetEtagWeak(output)
+	w.Header().Set("ETag", string(etagWeak))
+	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	w.Header().Set("Allow", "GET, HEAD, OPTIONS")
-	transport.Write(r.Context(), w, output, mediatypes.HTML, http.StatusOK)
+	transport.Write(r.Context(), w, output, responseType, http.StatusOK)
 }
 
 func (h *handler) editFormOptions(w http.ResponseWriter, r *http.Request) {
-	docID, doc, proceed := h.getDocOrRespond(w, r)
+	metaOptions := h.meta.MustOptions(EditFormPathPattern, i18n.LangTagFromContext(r.Context()))
+	docID, _, proceed := h.getDocOrRespond(w, r, metaOptions.Escape())
 	if !proceed {
 		return
 	}
+	metaOptions = metaOptions.WithParams(itemParams(docID))
 
-	w.Header().Set("Allow", "GET, HEAD, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "*")
-	w.Header().Set("Access-Control-Expose-Headers", "Link, Allow, Vary")
-	w.Header().Del("Content-Language")
-	w.Header().Set("Link", itemLinkUp(docID, doc.Name).String())
-	w.WriteHeader(http.StatusNoContent)
+	transport.SetHeaders(w.Header(), metaOptions.Headers())
+	w.Header().Set("Link", metaOptions.Links().String())
+	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
 }
 
-func (h *handler) bufferEditForm(ctx context.Context, docID catalog.DocumentID, data EditFormData) ([]byte, error) {
-
-	langTag := i18n.LangTagFromContext(ctx)
+func (h *handler) bufferEditForm(langTag language.Tag, docID catalog.DocumentID, docName constraints.Label, data EditFormData) ([]byte, error) {
 	T := i18n.Func(langTag)
+	metaGet := h.meta.MustGet(EditFormPathPattern, langTag).WithParams(itemParams(docID))
 
-	if output, err := ui.BufferHTML(h.editFormTemplate[langTag], struct {
+	return ui.BufferHTML(h.editFormTemplate[langTag], struct {
 		Base ui.BaseDataHTML
 		ID   catalog.DocumentID
 		EditFormData
 	}{
 		Base: ui.BaseDataHTML{
-			Title:           T(i18n.NavigationTextEditForm, data.Name),
-			MetaDescription: T(i18n.TextEditFormMetaDescription, data.Name),
+			Title:           T(i18n.TextsEditFormTitle, docName),
+			MetaDescription: T(i18n.TextsEditFormMetaDescription, docName),
 			Lang:            langTag,
+			NoIndex:         true,
 			HasError:        data.HasErrors(),
+			Back:            metaGet.Escape().WithTitle(string(docName)),
 		},
 		ID:           docID,
 		EditFormData: data,
-	}); err != nil {
-		return nil, err
-	} else {
-		return output, nil
-	}
+	})
 }

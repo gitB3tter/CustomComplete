@@ -1,7 +1,7 @@
 package weblinking
 
 import (
-	"customcomplete/internal/httpsyntax"
+	"customcomplete/internal/httparts"
 	"customcomplete/internal/mediatypes"
 	"encoding/json"
 	"net/url"
@@ -11,38 +11,43 @@ import (
 	"golang.org/x/text/language"
 )
 
-// IANA registered Link relation or extension rel
-type linkrel string
+// IANA registered Link relation or extension Rel
+type Rel string
 
 const (
-	About          linkrel = "about"
-	Alternate      linkrel = "alternate"
-	Collection     linkrel = "collection"
-	CreateForm     linkrel = "create-form"
-	DescribedBy    linkrel = "describedby"
-	Describes      linkrel = "describes"
-	EditForm       linkrel = "edit-form"
-	EditMedia      linkrel = "edit-media"
-	Enclosure      linkrel = "enclosure"
-	Item           linkrel = "item"
-	Linkset        linkrel = "linkset"
-	Next           linkrel = "next"
-	Search         linkrel = "search"
-	Self           linkrel = "self"
-	ServiceDesc    linkrel = "service-desc"
-	ServiceDoc     linkrel = "service-doc"
-	Status         linkrel = "status"
-	Up             linkrel = "up"
-	deleteFormPath         = "/docs/rels/delete-form"
+	About          Rel = "about"
+	Alternate      Rel = "alternate"
+	Collection     Rel = "collection"
+	CreateForm     Rel = "create-form"
+	DescribedBy    Rel = "describedby"
+	Describes      Rel = "describes"
+	EditForm       Rel = "edit-form"
+	EditMedia      Rel = "edit-media"
+	Enclosure      Rel = "enclosure"
+	Item           Rel = "item"
+	Linkset        Rel = "linkset"
+	Next           Rel = "next"
+	Related        Rel = "related"
+	Search         Rel = "search"
+	Self           Rel = "self"
+	ServiceDesc    Rel = "service-desc"
+	ServiceDoc     Rel = "service-doc"
+	Status         Rel = "status"
+	Up             Rel = "up"
+	deleteFormPath     = "/docs/rels/delete-form"
+	// DefaultMaxHeaderBytes is a conservative budget (2 KiB) for a serialized Link
+	// header value, leaving headroom inside typical 4 KiB reverse-proxy response
+	// header buffers (e.g. nginx proxy_buffer_size) and HTTP/2's 4 KiB HPACK table.
+	DefaultMaxHeaderBytes = 2 << 10
 )
 
 var (
-	DeleteForm linkrel = linkrel((&url.URL{Path: "/"}).JoinPath("docs", "rels", "delete-form").String())
+	DeleteForm Rel = Rel((&url.URL{Path: "/"}).JoinPath("docs", "rels", "delete-form").String())
 )
 
 // value in Link header and linkset
 type Link struct {
-	rel       linkrel         `json:"-"`
+	rel       Rel             `json:"-"`
 	target    url.URL         `json:"-"`
 	Context   *url.URL        `json:"-"`
 	Type      mediatypes.Type `json:"type,omitzero"`
@@ -51,42 +56,34 @@ type Link struct {
 	titleLang language.Tag    `json:"-"`
 }
 
-type titleExtended struct {
-	Value    string `json:"value"`
-	Language string `json:"language"`
-}
-
-type linkTargetObject struct {
-	Target        url.URL         `json:"-"`
-	Type          mediatypes.Type `json:"type,omitzero"`
-	Language      []string        `json:"hreflang,omitempty"`
-	Title         string          `json:"title,omitempty"`
-	TitleExtended []titleExtended `json:"title*,omitempty"`
-}
-
 func Init(origin *url.URL) {
 	if origin == nil {
 		panic("weblinking.Init: nil origin")
 	}
 
-	DeleteForm = linkrel(origin.JoinPath(deleteFormPath).String())
+	DeleteForm = Rel(origin.JoinPath(deleteFormPath).String())
 }
 
-func New(rel linkrel, target Path) Link {
+func New(rel Rel, target url.URL) Link {
 	return Link{
 		rel:    rel,
-		target: target.URL(),
+		target: target,
 	}
 }
 
-func Breadcrumb(target Path, title string) Link {
-	return Link{
-		target: target.URL(),
-		Title:  title,
+// Ancestors chains an ordered slice of ancestor links (root -> ... -> parent)
+// by setting each non-final link's Context (RFC 8288 anchor) to the next
+// link's target. The final link keeps Context == nil (current resource).
+func Ancestors(links ...Link) Links {
+	out := slices.Clone(links)
+	for i := 0; i < len(out)-1; i++ {
+		u := out[i+1].target
+		out[i].Context = &u
 	}
+	return out
 }
 
-func (l Link) Rel() linkrel {
+func (l Link) Rel() Rel {
 	return l.rel
 }
 
@@ -182,9 +179,9 @@ func (l Link) stringWithSeparator(sep string) string {
 	}
 	if l.Title != "" {
 		b.WriteString(sep)
-		if httpsyntax.IsASCII(l.Title) && l.titleLang == language.Und {
+		if httparts.IsASCII(l.Title) && l.titleLang == language.Und {
 			b.WriteString(`title="`)
-			b.WriteString(httpsyntax.QuoteEscape(l.Title))
+			b.WriteString(httparts.QuoteEscape(l.Title))
 			b.WriteByte('"')
 		} else {
 			b.WriteString(`title*=UTF-8'`)
@@ -192,7 +189,7 @@ func (l Link) stringWithSeparator(sep string) string {
 				b.WriteString(l.titleLang.String())
 			}
 			b.WriteByte('\'')
-			b.WriteString(httpsyntax.PercentEncode(l.Title))
+			b.WriteString(httparts.PercentEncode(l.Title))
 		}
 	}
 
@@ -218,8 +215,51 @@ func (l Link) linkTargetObject() (t linkTargetObject) {
 	return
 }
 
+type titleExtended struct {
+	Value    string `json:"value"`
+	Language string `json:"language"`
+}
+
+type linkTargetObject struct {
+	Target        url.URL         `json:"-"`
+	Type          mediatypes.Type `json:"type,omitzero"`
+	Language      []string        `json:"hreflang,omitempty"`
+	Title         string          `json:"title,omitempty"`
+	TitleExtended []titleExtended `json:"title*,omitempty"`
+}
+
 // slice of Links that can be output both in Link Header aswell as as linkset body
 type Links []Link
+
+func (links Links) Filter(rel Rel) Links {
+	out := make(Links, 0, len(links))
+	for _, link := range links {
+		if link.rel == rel {
+			out = append(out, link)
+		}
+	}
+	return out
+}
+
+func (links Links) First(rel Rel) (Link, bool) {
+	for _, l := range links {
+		if l.rel == rel {
+			return l, true
+		}
+	}
+	return Link{}, false
+}
+
+// Exclude returns a new slice containing all links whose relation is not in rels.
+func (links Links) Exclude(rels ...Rel) Links {
+	out := make(Links, 0, len(links))
+	for _, link := range links {
+		if !slices.Contains(rels, link.rel) {
+			out = append(out, link)
+		}
+	}
+	return out
+}
 
 func (links Links) String() string {
 	var b strings.Builder
@@ -232,12 +272,32 @@ func (links Links) String() string {
 	return b.String()
 }
 
-// stops before exceeding maxBytes
-func (links Links) StringUpTo(maxBytes int) string {
-	var b strings.Builder
-	if b.Cap() < maxBytes {
-		b.Grow(maxBytes - b.Cap() + 1)
+// HeaderValues formats each link as an individual Link header field value,
+// suitable for emitting multiple Link header lines.
+func (links Links) HeaderValues() []string {
+	if len(links) == 0 {
+		return nil
 	}
+	vals := make([]string, len(links))
+	for i, link := range links {
+		vals[i] = link.String()
+	}
+	return vals
+}
+
+// StringUpTo formats links in slice order as a comma-separated Link header value
+// without exceeding maxBytes, stopping at the first link that would overflow.
+// Place higher-priority links first. The second return value reports whether any
+// links were omitted.
+func (links Links) StringUpTo(maxBytes int) (header string, truncated bool) {
+	if len(links) == 0 {
+		return "", false
+	}
+	if maxBytes <= 0 {
+		return "", true
+	}
+	var b strings.Builder
+	b.Grow(min(maxBytes, len(links)*64))
 	for i, link := range links {
 		s := link.String()
 		sepLen := 0
@@ -245,14 +305,38 @@ func (links Links) StringUpTo(maxBytes int) string {
 			sepLen = 2 // ", "
 		}
 		if b.Len()+sepLen+len(s) > maxBytes {
-			break
+			return b.String(), true
 		}
 		if i > 0 {
 			b.WriteString(", ")
 		}
 		b.WriteString(s)
 	}
-	return b.String()
+	return b.String(), false
+}
+
+// StringUpToWithFallback formats links in slice order without exceeding maxBytes.
+// If all links fit, fallback is omitted and truncated is false. Otherwise, as many
+// leading links as fit alongside fallback (e.g. a rel="linkset" link) are included
+// within maxBytes and truncated is true.
+func (links Links) StringUpToWithFallback(maxBytes int, fallback Link) (header string, truncated bool) {
+	full, truncated := links.StringUpTo(maxBytes)
+	if !truncated || fallback.IsZero() {
+		return full, truncated
+	}
+	fb := fallback.String()
+	if len(fb) > maxBytes {
+		return "", true
+	}
+	budget := maxBytes - 2 - len(fb)
+	if budget <= 0 {
+		return fb, true
+	}
+	prefix, _ := links.StringUpTo(budget)
+	if prefix == "" {
+		return fb, true
+	}
+	return prefix + ", " + fb, true
 }
 
 func (links Links) MarshalJSON() ([]byte, error) {
@@ -286,7 +370,7 @@ func (links Links) linksetObject() linksetObject {
 		if ctxObj == nil {
 			ctxObj = &linkContextObject{
 				Context: link.Context,
-				Rels:    make(map[linkrel][]linkTargetObject),
+				Rels:    make(map[Rel][]linkTargetObject),
 			}
 			contextObjects[ctxtKey] = ctxObj
 		}
@@ -317,7 +401,7 @@ type linksetObject struct {
 
 type linkContextObject struct {
 	Context *url.URL
-	Rels    map[linkrel][]linkTargetObject
+	Rels    map[Rel][]linkTargetObject
 }
 
 func appendOrMerge(targets []linkTargetObject, l Link) []linkTargetObject {

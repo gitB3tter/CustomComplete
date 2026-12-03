@@ -5,17 +5,14 @@ import (
 	"customcomplete/internal/errs"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/progress"
+	"customcomplete/internal/schema"
 	"errors"
 	"log/slog"
-	"strconv"
 )
 
 const (
-	DocumentNameMaxCodePoints = constraints.ShortStringMaxCodePoints
+	DocumentNameMaxCodePoints = constraints.LabelMaxCodePoints
 )
-
-// > 0 (maybe put also as general/global/primitive constraint?)
-type DocumentID int64
 
 type Document struct {
 	Name      constraints.Label
@@ -47,7 +44,7 @@ func (service *Service) CreateDocument(name constraints.Label, filename constrai
 	}
 
 	if doc.Status == StatusPending {
-		service.broker.Update(int64(srcID), 0, i18n.TextStatusPending)
+		service.broker.Update(int64(srcID), 0, i18n.TextsStatusPending)
 		err := service.enqueue(srcID)
 		if err != nil && !errors.Is(err, ErrQueueFull) {
 			slog.Warn("enqueue Job source processing: " + err.Error())
@@ -76,7 +73,7 @@ func (service *Service) UpdateDocument(docID DocumentID, patch DocumentPatchMeta
 	}
 
 	if doc.Status == StatusPending {
-		service.broker.Update(int64(srcID), 0, i18n.TextStatusPending)
+		service.broker.Update(int64(srcID), 0, i18n.TextsStatusPending)
 		err := service.enqueue(srcID)
 		if err != nil && !errors.Is(err, ErrQueueFull) {
 			slog.Warn("enqueue Job source processing: " + err.Error())
@@ -132,17 +129,18 @@ func (service *Service) DeleteDocument(id DocumentID) error {
 	return service.store.deleteDocument(id)
 }
 
-func ParseDocumentIDFromInt64(numb int64) (DocumentID, bool) {
-	if numb <= 0 {
-		return 0, false
+type DocumentID constraints.Identifier
+
+func ParseDocumentID(str string) (docID DocumentID, err error) {
+	var id constraints.Identifier
+	id, err = constraints.ParseIdentifier(str)
+	if err != nil {
+		return 0, err
 	}
-	return DocumentID(numb), true
+	return DocumentID(id), err
 }
 
-func ParseDocumentIDFromString(str string) (DocumentID, bool) {
-	numb, err := strconv.ParseInt(str, 10, 64)
-	if err != nil || numb <= 0 {
-		return 0, false
-	}
-	return DocumentID(numb), true
+func (DocumentID) Schema() schema.Schema {
+	return new(constraints.Identifier).Schema().
+		WithExamples(1, 473)
 }

@@ -1,9 +1,6 @@
 <!-- html-validate-disable attr-case-->
 <!-- html-validate-disable attr-spacing-->
 {{define "body"}}
-<a href="/texts/{{.ID}}" rel="up">
-    Back
-</a>
 <main>
     {{template "partials_error-summary-start" not .EditFormData.HasErrors}}
     {{with .Errors}}
@@ -13,18 +10,18 @@
     {{if or (.Required) (.Failed)}}
     <!-- html-validate-disable element-permitted-parent-->
     <li>
-        {{T "TextEditFormPreconditionBefore"}}
+        {{T "TextsEditFormPreconditionBefore"}}
         <a href="/texts/{{.ID}}" target="_blank" rel="noopener noreferrer">
-            {{T "TextEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}
+            {{T "TextsEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}
         </a>
-        {{T "TextEditFormPreconditionAfter"}}
+        {{T "TextsEditFormPreconditionAfter"}}
     </li>
     {{end}}
     {{end}}
     <!-- html-validate-enable element-permitted-parent-->
     {{template "partials_error-summary-end"}}
     <h1>
-        {{T "NavigationTextEditForm" .Name}}
+        {{T "TextsEditFormTitle" .Name}}
     </h1>
     <enhanced-form prefer-return="minimal" error-title-prefix="{{T `CommonErrorMessagePrefixSR`}}">
         <form method="post" action="/texts/{{.ID}}" enctype="multipart/form-data" novalidate autocomplete="off">
@@ -33,15 +30,15 @@
             <conditional-reveal>
                 <fieldset {{if .Errors.source}} data-invalid {{end}} aria-describedby="source-error">
                     <legend>
-                        {{T "TextEditFormChoice"}}
+                        {{T "TextsEditFormChoice"}}
                     </legend>
                     <div id="source-error">
-                        <p class="error-message" data-default-message='{{T "TextCreateFormUnselected"}}'>
+                        <p class="error-message" data-default-message='{{T "TextsCreateFormUnselected"}}'>
                             <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
                             {{with .Errors.source}}
-                            {{T .}}
+                            {{.}}
                             {{else}}
-                            {{T "TextCreateFormUnselected"}}
+                            {{T "TextsCreateFormUnselected"}}
                             {{end}}
                         </p>
                     </div>
@@ -49,7 +46,7 @@
                         <input type="radio" name="source" id="source_keep" value="keep" required {{if eq .Source
                             `keep`}} checked {{end}}>
                         <label for="source_keep">
-                            {{T "TextEditFormChoiceKeep"}}
+                            {{T "TextsEditFormChoiceKeep"}}
                         </label>
                     </div>
                     {{template "texts_attachement" .}}
@@ -57,7 +54,7 @@
                         <input type="radio" name="source" id="source_text" value="text" required {{if eq .Source
                             `text`}} checked {{end}}>
                         <label for="source_text">
-                            {{T "TextEditFormChoiceText"}}
+                            {{T "TextsEditFormChoiceText"}}
                         </label>
                     </div>
                     {{template "texts_text" .}}
@@ -65,7 +62,7 @@
                         <input type="radio" name="source" id="source_file" value="file" {{if eq .Source `file`}} checked
                             {{end}}>
                         <label for="source_file">
-                            {{T "TextEditFormChoiceFile"}}
+                            {{T "TextsEditFormChoiceFile"}}
                         </label>
                     </div>
                     {{template "texts_file" .}}
@@ -81,12 +78,12 @@
                 {{end}}
             </div>
         </form>
-        {{template "partials_banner-success-template" "TextUpdateFlashSuccess"}}
+        {{template "partials_banner-success-template" "TextsUpdateFlashSuccess"}}
         <template data-error>
             {{template "partials_banner-error-start" .}}
             <p data-replace>
-                {{T "TextEditFormError"}}
-                <a href="/texts/{{.ID}}">{{T "TextEditFormErrorLabelLink"}}</a>
+                {{T "TextsEditFormError"}}
+                <a href="/texts/{{.ID}}">{{T "TextsEditFormErrorLabelLink"}}</a>
             </p>
             {{template "partials_banner-error-end" .}}
         </template>
@@ -100,22 +97,17 @@
 </main>
 {{end}}
 
-{{define "head-elements"}}
-<link rel="up" href="/texts/{{.ID}}">
-<script type="module" src="/static/script/enhance.js"></script>
-{{end}}
-
 {{define "texts_edit_form_precondition-list"}}
 <p>
-    {{T "TextEditFormPreconditionBefore"}} <a href="/texts/{{.ID}}" target="_blank" rel="noopener noreferrer">{{T
-        "TextEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}</a> {{T
-    "TextEditFormPreconditionAfter"}}
+    {{T "TextsEditFormPreconditionBefore"}} <a href="/texts/{{.ID}}" target="_blank" rel="noopener noreferrer">{{T
+        "TextsEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}</a> {{T
+    "TextsEditFormPreconditionAfter"}}
 </p>
 {{end}}
 
 {{define "texts_edit_form_precondition-submit"}}
 <button type="submit" data-type="warning">
-    {{T "TextEditFormActionOverwrite"}}
+    {{T "TextsEditFormActionOverwrite"}}
 </button>
 {{end}}
 

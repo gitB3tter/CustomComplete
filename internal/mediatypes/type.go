@@ -1,9 +1,11 @@
 package mediatypes
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"mime"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +18,31 @@ type Type struct {
 }
 
 type Types []Type
+
+func (types Types) Sorted() Types {
+	out := slices.Clone(types)
+	slices.SortStableFunc(out, func(a, b Type) int {
+
+		if a.typ != b.typ {
+			return cmp.Compare(a.typ, b.typ)
+		}
+
+		if a.subtype != b.subtype {
+			return cmp.Compare(a.subtype, b.subtype)
+		}
+
+		return cmp.Compare(a.params, b.params)
+	})
+	return out
+}
+
+func (types Types) String() string {
+	entries := make([]string, 0, len(types))
+	for _, mediaType := range types {
+		entries = append(entries, mediaType.String())
+	}
+	return strings.Join(entries, ",")
+}
 
 var (
 	JSON = must(ParseMediaType("application/json"))
@@ -34,9 +61,9 @@ var (
 	// text/html (regarding charset: utf-8: see html living standard § 17.1 text/html)
 	HTML = must(ParseMediaType("text/html;charset=utf-8"))
 
-	Linkset = must(ParseMediaType("application/linkset"))
+	Markdown = must(ParseMediaType("text/markdown"))
 
-	FormUrlEncoded = must(ParseMediaType("application/x-www-form-urlencoded"))
+	Linkset = must(ParseMediaType("application/linkset"))
 
 	MultipartForm = must(ParseMediaType("multipart/form-data"))
 
@@ -45,10 +72,6 @@ var (
 	TextPlain = must(ParseMediaType("text/plain;charset=utf-8"))
 
 	URLEncoded = must(ParseMediaType("application/x-www-form-urlencoded"))
-)
-
-const (
-	typeMultipart = "multipart"
 )
 
 func ParseMediaType(field string) (mediaType Type, err error) {
@@ -77,15 +100,6 @@ func must(mediaType Type, err error) Type {
 	return mediaType
 }
 
-// e.g. for declaring available representations in 406 response
-func (types Types) String() string {
-	entries := make([]string, 0, len(types))
-	for _, mediaType := range types {
-		entries = append(entries, mediaType.String())
-	}
-	return strings.Join(entries, ",")
-}
-
 func (mediaType Type) String() string {
 	if mediaType.IsZero() {
 		return ""
@@ -94,6 +108,13 @@ func (mediaType Type) String() string {
 		return mediaType.typ + "/" + mediaType.subtype
 	}
 	return mediaType.typ + "/" + mediaType.subtype + "; " + string(mediaType.params)
+}
+
+func (mediaType Type) StringNoParams() string {
+	if mediaType.IsZero() {
+		return ""
+	}
+	return mediaType.typ + "/" + mediaType.subtype
 }
 
 func (mediaType Type) syntax() string {

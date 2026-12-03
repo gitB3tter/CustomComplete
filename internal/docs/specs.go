@@ -1,150 +1,272 @@
 package docs
 
 import (
-	"customcomplete/internal/constraints"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/texts"
+	"customcomplete/internal/meta"
+	"customcomplete/internal/routes"
+	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
-	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
-	_ "embed"
+	"encoding/json"
+	"net/http"
+	"strconv"
 
 	"golang.org/x/text/language"
-	"golang.org/x/text/message"
 )
 
-const (
-	SpecsMain                         weblinking.Path = "/docs/specs"
-	SpecsTextsFormBody                weblinking.Path = "/docs/specs/texts/components/form-body"
-	SpecsHeadersEtagStrong            weblinking.Path = "/docs/specs/components/headers/etag-strong"
-	SpecsHeadersEtagWeak              weblinking.Path = "/docs/specs/components/headers/etag-weak"
-	SpecsHeadersNoCache               weblinking.Path = "/docs/specs/components/headers/no-cache"
-	SpecsHeadersNoStore               weblinking.Path = "/docs/specs/components/headers/no-store"
-	SpecsHeadersReturnApplied         weblinking.Path = "/docs/specs/components/headers/preference-return-applied"
-	SpecsParamsLanguage               weblinking.Path = "/docs/specs/components/parameters/accept-language"
-	SpecsParamsPreferReturn           weblinking.Path = "/docs/specs/components/parameters/prefer-return"
-	SpecsParamsIfMatch                weblinking.Path = "/docs/specs/components/parameters/if-match"
-	SpecsResponsesNoBody              weblinking.Path = "/docs/specs/components/responses/body-not-allowed"
-	SpecsResponsesNotParseable        weblinking.Path = "/docs/specs/components/responses/body-not-parseable"
-	SpecsResponsesTooLarge            weblinking.Path = "/docs/specs/components/responses/content-too-large"
-	SpecsResponsesInternalError       weblinking.Path = "/docs/specs/components/responses/internal-error"
-	SpecsResponsesNotAcceptable       weblinking.Path = "/docs/specs/components/responses/not-acceptable"
-	SpecsResponsesNotFound            weblinking.Path = "/docs/specs/components/responses/not-found"
-	SpecsResponsePreconditionFailed   weblinking.Path = "/docs/specs/components/responses/precondition-failed"
-	SpecsResponsePreconditionRequired weblinking.Path = "/docs/specs/components/responses/precondition-required"
-	SpecsResponseUnsupportedMediaType weblinking.Path = "/docs/specs/components/responses/unsupported-mediatype"
-	SpecsResponsesUnprocessable       weblinking.Path = "/docs/specs/components/responses/unprocessable-content"
-)
+type openAPIDoc struct {
+	OpenAPI string                     `json:"openapi"`
+	Info    openAPIInfo                `json:"info"`
+	Paths   map[string]openAPIPathItem `json:"paths"`
+}
 
-var (
-	//go:embed specs/main.tmpl.json
-	specMainTmplJSON string
+type openAPIInfo struct {
+	Title       string `json:"title"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+}
 
-	//go:embed specs/texts/item.tmpl.json
-	specTextItemTmplJSON string
-	//go:embed specs/texts/collection.tmpl.json
-	specTextCollectionTmplJSON string
+type openAPIPathItem struct {
+	Parameters []openAPIParam    `json:"parameters,omitempty"`
+	Get        *openAPIOperation `json:"get,omitempty"`
+	Post       *openAPIOperation `json:"post,omitempty"`
+	Patch      *openAPIOperation `json:"patch,omitempty"`
+	Put        *openAPIOperation `json:"put,omitempty"`
+	Delete     *openAPIOperation `json:"delete,omitempty"`
+}
 
-	//go:embed specs/texts/components/form-body.tmpl.json
-	specsTextsFormBody string
+type openAPIParam struct {
+	Name     string        `json:"name"`
+	In       string        `json:"in"`
+	Required bool          `json:"required"`
+	Schema   schema.Schema `json:"schema"`
+}
 
-	//go:embed specs/components/headers/etag-strong.tmpl.json
-	specsHeadersEtagStrong string
-	//go:embed specs/components/headers/etag-weak.tmpl.json
-	specsHeadersEtagWeak string
-	//go:embed specs/components/headers/no-cache.tmpl.json
-	specsHeadersNoCache string
-	//go:embed specs/components/headers/no-store.tmpl.json
-	specsHeadersNoStore string
-	//go:embed specs/components/headers/preference-return-applied.tmpl.json
-	specsHeadersReturnApplied string
+type openAPIOperation struct {
+	Summary     string                     `json:"summary,omitempty"`
+	Description string                     `json:"description,omitempty"`
+	RequestBody *openAPIRequestBody        `json:"requestBody,omitempty"`
+	Responses   map[string]openAPIResponse `json:"responses"`
+}
 
-	//go:embed specs/components/parameters/accept-language.tmpl.json
-	specsParamsLanguage string
-	//go:embed specs/components/parameters/prefer-return.tmpl.json
-	specsParamsPreferReturn string
-	//go:embed specs/components/parameters/if-match.tmpl.json
-	specsParamsIfMatch string
+type openAPIRequestBody struct {
+	Required bool                        `json:"required,omitempty"`
+	Content  map[string]openAPIMediaType `json:"content"`
+}
 
-	//go:embed specs/components/responses/body-not-allowed.tmpl.json
-	specsResponsesNoBody string
-	//go:embed specs/components/responses/body-not-parseable.tmpl.json
-	specsResponsesNotParseable string
-	//go:embed specs/components/responses/content-too-large.tmpl.json
-	specsResponsesTooLarge string
-	//go:embed specs/components/responses/internal-error.tmpl.json
-	specsResponsesInternalError string
-	//go:embed specs/components/responses/not-acceptable.tmpl.json
-	specsResponsesNotAcceptable string
-	//go:embed specs/components/responses/not-found.tmpl.json
-	specsResponsesNotFound string
-	//go:embed specs/components/responses/precondition-failed.tmpl.json
-	specsResponsePreconditionFailed string
-	//go:embed specs/components/responses/precondition-required.tmpl.json
-	specsResponsePreconditionRequired string
-	//go:embed specs/components/responses/unsupported-mediatype.tmpl.json
-	specsResponseUnsupportedMediaType string
-	//go:embed specs/components/responses/unprocessable-content.tmpl.json
-	specsResponsesUnprocessable string
+type openAPIResponse struct {
+	Description string                      `json:"description"`
+	Content     map[string]openAPIMediaType `json:"content,omitempty"`
+}
 
-	specTemplatesSchemasSchemaJSON = map[weblinking.Path][]string{
-		SpecsMain:                         {specMainTmplJSON},
-		texts.ItemSpecPath:                {specTextItemTmplJSON},
-		texts.CollectionSpecPath:          {specTextCollectionTmplJSON},
-		SpecsTextsFormBody:                {specsTextsFormBody},
-		SpecsHeadersEtagStrong:            {specsHeadersEtagStrong},
-		SpecsHeadersEtagWeak:              {specsHeadersEtagWeak},
-		SpecsHeadersNoCache:               {specsHeadersNoCache},
-		SpecsHeadersNoStore:               {specsHeadersNoStore},
-		SpecsHeadersReturnApplied:         {specsHeadersReturnApplied},
-		SpecsParamsLanguage:               {specsParamsLanguage},
-		SpecsParamsPreferReturn:           {specsParamsPreferReturn},
-		SpecsResponsesNoBody:              {specsResponsesNoBody},
-		SpecsParamsIfMatch:                {specsParamsIfMatch},
-		SpecsResponsesNotParseable:        {specsResponsesNotParseable},
-		SpecsResponsesTooLarge:            {specsResponsesTooLarge},
-		SpecsResponsesInternalError:       {specsResponsesInternalError},
-		SpecsResponsesNotAcceptable:       {specsResponsesNotAcceptable},
-		SpecsResponsesNotFound:            {specsResponsesNotFound},
-		SpecsResponsePreconditionFailed:   {specsResponsePreconditionFailed},
-		SpecsResponsePreconditionRequired: {specsResponsePreconditionRequired},
-		SpecsResponseUnsupportedMediaType: {specsResponseUnsupportedMediaType},
-		SpecsResponsesUnprocessable:       {specsResponsesUnprocessable},
-	}
-)
+type openAPIMediaType struct {
+	Schema schema.Schema `json:"schema"`
+}
 
-func (h *docsHandler) initSpecs(baseTemplates *ui.BaseTemplates) (err error) {
-	escapes := make(map[weblinking.Path]map[language.Tag]weblinking.Link)
-	links := make(map[weblinking.Path]map[language.Tag]weblinking.Links)
-	data := make(map[weblinking.Path]map[language.Tag]any)
-	for path := range specTemplatesSchemasSchemaJSON {
-		escapes[path] = make(map[language.Tag]weblinking.Link)
-		links[path] = make(map[language.Tag]weblinking.Links)
-		data[path] = make(map[language.Tag]any)
-	}
+func (h *docsHandler) initSpecs() error {
+	content := make(map[language.Tag][]byte, len(i18n.SupportedLanguages))
+	escapes := make(map[language.Tag]weblinking.Link, len(i18n.SupportedLanguages))
+	links := make(map[language.Tag]weblinking.Links, len(i18n.SupportedLanguages))
+
 	for _, langTag := range i18n.SupportedLanguages {
 		T := i18n.Func(langTag)
-		for path := range specTemplatesSchemasSchemaJSON {
-			escapes[path][langTag] = weblinking.New(weblinking.Up, weblinking.DocsPath).
-				WithTitle(T(i18n.NavigationDocumentation))
-			data[path][langTag] = struct {
-				WordMaxFmt      string
-				FilesizeLimitMB int64
-			}{
-				WordMaxFmt:      message.NewPrinter(langTag).Sprintf("%d", 100000),
-				FilesizeLimitMB: constraints.MaxFileSizeMB,
-			}
+		b, err := json.Marshal(buildOpenAPI(h.meta, langTag))
+		if err != nil {
+			return err
+		}
+		content[langTag] = b
+
+		upLink := weblinking.New(weblinking.Up, routes.DocsPath.URL()).
+			WithTitle(T(i18n.NavigationDocumentation))
+		escapes[langTag] = upLink
+		links[langTag] = weblinking.Links{
+			weblinking.New(weblinking.Self, routes.DocsSpecsPath.URL()).
+				WithTitle(T(i18n.NavigationDocsSpecs)).
+				WithType(mediatypes.OpenAPIJSON),
+			upLink,
 		}
 	}
 
-	for path := range escapes {
-		if content, err := baseTemplates.Prebake(mediatypes.OpenAPIJSON, specTemplatesSchemasSchemaJSON[path], data[path]); err != nil {
-			return err
-		} else {
-			h.cache[path] = transport.NewCache(path, escapes[path], links[path]).
-				With(mediatypes.OpenAPIJSON, content)
+	h.cache[routes.DocsSpecsPath] = transport.NewCachePath(routes.DocsSpecsPath, escapes, links).
+		With(mediatypes.OpenAPIJSON, content)
+	return nil
+}
+
+func buildOpenAPI(m meta.Meta, langTag language.Tag) openAPIDoc {
+	T := i18n.Func(langTag)
+
+	defaultErr := problemResponse(transport.ProblemGenericPath, http.StatusText(http.StatusInternalServerError))
+	validationErr := problemResponse(transport.ProblemErrorsPath, http.StatusText(http.StatusUnprocessableEntity))
+
+	patterns := m.SortedPatterns()
+	paths := make(map[string]openAPIPathItem, len(patterns))
+	for _, pat := range patterns {
+		mp := m[pat]
+		if mp == nil {
+			continue
 		}
+
+		var item openAPIPathItem
+
+		pathParams := mp.PathParams()
+		for _, param := range pat.Params() {
+			item.Parameters = append(item.Parameters, openAPIParam{
+				Name:     string(param),
+				In:       "path",
+				Required: true,
+				Schema:   pathParams[param],
+			})
+		}
+
+		item.Get = &openAPIOperation{
+			Summary:     mp.Title(langTag),
+			Description: mp.Description(langTag),
+			Responses: map[string]openAPIResponse{
+				"200": {
+					Description: mp.Description(langTag),
+					Content:     mediaContentForResponses(mp.Get().Responses, langTag),
+				},
+				"default": defaultErr,
+			},
+		}
+
+		if mp.Post != nil {
+			reqContent := make(map[string]openAPIMediaType, len(mp.Post.Requests))
+			for _, ct := range mp.Post.ContentTypes() {
+				s := schema.New(schema.String)
+				if fn := mp.Post.Requests[ct]; fn != nil {
+					s = schema.Ref(fn(langTag).ID)
+				}
+				reqContent[ct.StringNoParams()] = openAPIMediaType{Schema: s}
+			}
+
+			code := mp.Post.SuccessStatus
+			if code == 0 {
+				code = http.StatusOK
+			}
+			successResp := openAPIResponse{
+				Description: http.StatusText(code),
+			}
+			if code != http.StatusNoContent {
+				targetResponses := mp.Get().Responses
+				if mp.Post.Resource != nil && m[mp.Post.Resource] != nil {
+					targetResponses = m[mp.Post.Resource].Get().Responses
+				}
+				successResp.Content = mediaContentForResponses(targetResponses, langTag)
+			}
+
+			item.Post = &openAPIOperation{
+				Summary: mp.Title(langTag),
+				RequestBody: &openAPIRequestBody{
+					Required: true,
+					Content:  reqContent,
+				},
+				Responses: map[string]openAPIResponse{
+					strconv.Itoa(code): successResp,
+					"422":              validationErr,
+					"default":          defaultErr,
+				},
+			}
+		}
+
+		if mp.Patch != nil {
+			reqContent := make(map[string]openAPIMediaType, len(mp.Patch.ContentTypes))
+			for _, ct := range mp.Patch.ContentTypes {
+				s := schema.Schema{Type: schema.Object}
+				if fn := mp.PatchSchema(ct); fn != nil {
+					s = schema.Ref(fn(langTag).ID)
+				}
+				reqContent[ct.StringNoParams()] = openAPIMediaType{Schema: s}
+			}
+			item.Patch = &openAPIOperation{
+				Summary: mp.Title(langTag),
+				RequestBody: &openAPIRequestBody{
+					Required: true,
+					Content:  reqContent,
+				},
+				Responses: map[string]openAPIResponse{
+					"200": {
+						Description: http.StatusText(http.StatusOK),
+						Content:     mediaContentForResponses(mp.Get().Responses, langTag),
+					},
+					"204": {
+						Description: http.StatusText(http.StatusNoContent),
+					},
+					"422":     validationErr,
+					"default": defaultErr,
+				},
+			}
+		}
+
+		if mp.Put != nil {
+			item.Put = &openAPIOperation{
+				Summary: mp.Title(langTag),
+				RequestBody: &openAPIRequestBody{
+					Required: true,
+					Content:  mediaContentForResponses(mp.Get().Responses, langTag),
+				},
+				Responses: map[string]openAPIResponse{
+					"204": {
+						Description: http.StatusText(http.StatusNoContent),
+					},
+					"422":     validationErr,
+					"default": defaultErr,
+				},
+			}
+		}
+
+		if mp.Delete != nil {
+			item.Delete = &openAPIOperation{
+				Summary: mp.Title(langTag),
+				Responses: map[string]openAPIResponse{
+					"204": {
+						Description: http.StatusText(http.StatusNoContent),
+					},
+					"default": defaultErr,
+				},
+			}
+		}
+
+		paths[pat.String()] = item
 	}
-	return
+
+	return openAPIDoc{
+		OpenAPI: "3.1.0",
+		Info: openAPIInfo{
+			Title:       T(i18n.ApplicationName),
+			Version:     "0.1.0",
+			Description: T(i18n.HomeSubtitle),
+		},
+		Paths: paths,
+	}
+}
+
+func mediaContentForResponses(responses meta.Responses, langTag language.Tag) map[string]openAPIMediaType {
+	content := make(map[string]openAPIMediaType, len(responses))
+	for _, resp := range responses {
+		var s schema.Schema
+		switch {
+		case resp.Schema != nil:
+			s = schema.Ref(resp.Schema(langTag).ID)
+		case resp.Type.SharesSyntax(mediatypes.JSON):
+			s = schema.Schema{Type: schema.Object}
+		default:
+			s = schema.New(schema.String)
+		}
+		content[resp.Type.StringNoParams()] = openAPIMediaType{Schema: s}
+	}
+	return content
+}
+
+func problemResponse(path httpath.Path, desc string) openAPIResponse {
+	return openAPIResponse{
+		Description: desc,
+		Content: map[string]openAPIMediaType{
+			mediatypes.ProblemJSON.StringNoParams(): {
+				Schema: schema.Ref(path),
+			},
+		},
+	}
 }

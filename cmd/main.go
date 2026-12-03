@@ -6,6 +6,7 @@ import (
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/docs"
 	"customcomplete/internal/home"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
 	"customcomplete/internal/store"
 	"customcomplete/internal/suggestions"
@@ -18,6 +19,7 @@ import (
 	_ "embed"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,10 +58,14 @@ func main() {
 		}
 	}
 
-	origin, err := url.Parse("http://" + *addr)
+	host, port, err := net.SplitHostPort(*addr)
 	if err != nil {
 		log.Fatalf("invalid address: %v", err)
 	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	origin := &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}
 
 	weblinking.Init(origin)
 
@@ -96,8 +102,8 @@ func main() {
 	adminMux := admin.NewMux()
 	rootMux.Handle("/admin/", adminMux)
 
-	mainMux := http.NewServeMux()
-	rootMux.Handle("/", transport.Log(transport.NegotiateLanguague(mainMux)))
+	mainMux := transport.NewMux()
+	rootMux.Handle("/", transport.Log(transport.Recover(transport.NegotiateLanguage(mainMux))))
 
 	var baseTemplates *ui.BaseTemplates
 	baseTemplates, err = ui.NewBaseTemplates()
@@ -105,9 +111,30 @@ func main() {
 		log.Fatal(err)
 	}
 
+	metaHome, err := home.Meta()
+	if err != nil {
+		log.Fatal(err)
+	}
+	metaTexts, err := texts.Meta()
+	if err != nil {
+		log.Fatal(err)
+	}
+	metaSuggestions, err := suggestions.Meta()
+	if err != nil {
+		log.Fatal(err)
+	}
+	metaDocs, err := docs.Meta()
+	if err != nil {
+		log.Fatal(err)
+	}
+	meta, err := meta.MergeMeta(metaHome, metaTexts, metaSuggestions, metaDocs)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	//home
 	// /
-	homeHandler, err := home.NewHandler(baseTemplates.MustFork())
+	homeHandler, err := home.NewHandler(baseTemplates.MustFork(), meta)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -116,26 +143,31 @@ func main() {
 	// http resources
 	// /texts and below
 	textservice := catalog.NewService(readWrite, read, broker, jobs)
-	textsHandler, err := texts.NewHandler(textservice, baseTemplates.MustFork())
+	textsHandler, err := texts.NewHandler(textservice, baseTemplates.MustFork(), meta)
 	if err != nil {
 		log.Fatal(err)
 	}
 	textsHandler.Register(mainMux)
+
+	//suggestions
+	// /suggestions
+	suggestHandler, err := suggestions.NewHandler(read, baseTemplates.MustFork(), meta)
+	if err != nil {
+		log.Fatal(err)
+	}
+	suggestHandler.Register(mainMux)
+
 	// docs (link-rel definitions, json profiles, ...)
 	// /docs and below
-	docsHandler, err := docs.NewHandler(baseTemplates.MustFork())
+	docsHandler, err := docs.NewHandler(baseTemplates.MustFork(), meta)
 	if err != nil {
 		log.Fatal(err)
 	}
 	docsHandler.Register(mainMux)
 
-	//suggestions
-	// /suggest
-	suggestHandler, err := suggestions.NewHandler(read, baseTemplates)
-	if err != nil {
+	if err := mainMux.Verify(meta); err != nil {
 		log.Fatal(err)
 	}
-	suggestHandler.Register(mainMux)
 
 	// static assets
 	rootMux.Handle("/static/", withCacheControlAssets(http.StripPrefix("/static/", http.FileServer(http.FS(static.FS)))))

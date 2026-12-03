@@ -2,7 +2,7 @@ package mediatypes
 
 import (
 	"context"
-	"customcomplete/internal/httpsyntax"
+	"customcomplete/internal/httparts"
 )
 
 type contextKey string
@@ -25,7 +25,7 @@ func GetNegotiated(ctx context.Context) (Type, bool) {
 func (supported Types) Negotiate(requested AcceptedRanges) (Type, bool) {
 
 	var matchedType Type
-	matchedWeight := httpsyntax.WeightZero
+	matchedWeight := httparts.WeightZero
 	matchedClientOrder := len(requested) + 1
 
 supported:
@@ -46,7 +46,7 @@ supported:
 			}
 		}
 	}
-	if matchedWeight > httpsyntax.WeightZero {
+	if matchedWeight > httparts.WeightZero {
 		return matchedType, true
 	}
 	return Type{}, false
@@ -54,7 +54,7 @@ supported:
 
 // returns if the provided mediaType can be processed given the supported/processable MediaTypes for this route
 func (supported Types) Supports(provided Type) bool {
-	if provided.typ == typeMultipart {
+	if provided == MultipartForm {
 		if _, ok := provided.params.Get("boundary"); !ok {
 			return false
 		}
@@ -71,7 +71,7 @@ checkType:
 		}
 
 		//server doesnt restrict params, client doesnt need to provide boundary
-		if supportedType.params == "" && provided.typ != typeMultipart {
+		if supportedType.params == "" && provided != MultipartForm {
 			return true
 		}
 

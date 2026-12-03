@@ -18,6 +18,8 @@ func (baseTemplates *BaseTemplates) Prebake(typ mediatypes.Type, templates []str
 		return prebakeTemplatesJSON(baseTemplates.schemaJSON, templates, data)
 	case mediatypes.OpenAPIJSON:
 		return prebakeTemplatesJSON(baseTemplates.openApiJSON, templates, data)
+	case mediatypes.Markdown:
+		return baseTemplates.prebakeMarkdown(templates, data)
 	}
 	return map[language.Tag][]byte{}, fmt.Errorf("prebaking for mediaType %s is not implemented", typ.String())
 }

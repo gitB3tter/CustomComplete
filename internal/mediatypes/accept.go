@@ -2,7 +2,7 @@ package mediatypes
 
 import (
 	"cmp"
-	"customcomplete/internal/httpsyntax"
+	"customcomplete/internal/httparts"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,7 +12,7 @@ import (
 type acceptedRange struct {
 	mRange
 	// q-value, for simplicity as int >= 0 && <= 1000
-	weight httpsyntax.Weight
+	weight httparts.Weight
 	// position in the header
 	order int
 }
@@ -61,7 +61,7 @@ func ParseAccept(fields []string) AcceptedRanges {
 
 	order := 0
 	for _, field := range fields {
-		for _, segment := range httpsyntax.SplitList(field, ',') {
+		for _, segment := range httparts.SplitList(field, ',') {
 			if mediaRange, err := parseAcceptValue(segment, order); err == nil {
 				order++
 				acceptValues = append(acceptValues, mediaRange)
@@ -90,7 +90,7 @@ func ParseAccept(fields []string) AcceptedRanges {
 // Parses a Segment containing a media range and optionally parameters including weight/"q-value" into a typed object
 func parseAcceptValue(segment string, position int) (acceptedRange, error) {
 
-	var weight httpsyntax.Weight
+	var weight httparts.Weight
 	var ok bool
 
 	segment, weight, ok = cutWeight(segment)
@@ -111,17 +111,17 @@ func parseAcceptValue(segment string, position int) (acceptedRange, error) {
 }
 
 // splits the accept header by the weight ("q" parameter) and returns the weight-preceding mediarange with params + the weight as int 0-1000 (discarding accept-ext)
-func cutWeight(field string) (mediaRange string, weight httpsyntax.Weight, ok bool) {
-	for off, seg := range httpsyntax.SplitList(field, ';') {
+func cutWeight(field string) (mediaRange string, weight httparts.Weight, ok bool) {
+	for off, seg := range httparts.SplitList(field, ';') {
 		k, v, hasEq := strings.Cut(seg, "=")
-		if !hasEq || !strings.EqualFold(strings.Trim(k, httpsyntax.HTTP_OWS), "q") {
+		if !hasEq || !strings.EqualFold(strings.Trim(k, httparts.HTTP_OWS), "q") {
 			continue
 		}
 		//only ";q=..." no media range
 		if off == 0 {
 			return "", 0, false
 		}
-		weight, valid := httpsyntax.ParseWeight(strings.Trim(v, httpsyntax.HTTP_OWS))
+		weight, valid := httparts.ParseWeight(strings.Trim(v, httparts.HTTP_OWS))
 		if !valid {
 			return "", 0, false
 		}

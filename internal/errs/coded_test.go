@@ -27,7 +27,7 @@ func TestParamsString(t *testing.T) {
 				ParamPattern: "^[a-z]+$",
 				Expected:     []any{"text", "file"},
 			},
-			expect: `actual=0, expected=[text file], limit=10, pattern="^[a-z]+$", rule="notBlank"`,
+			expect: `actual=0, expected=[text file], limit=10, pattern="^[a-z]+$", rule="not-blank"`,
 		},
 		{
 			name: "zero and nil values",

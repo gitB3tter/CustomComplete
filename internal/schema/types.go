@@ -8,15 +8,15 @@ import (
 type Type string
 
 const (
-	Object Type = "object"
-	Array  Type = "array"
-	String Type = "string"
-	Number Type = "number"
-	//json schema only
-	Integer Type = "integer"
+	Object  Type = "object"
+	Array   Type = "array"
+	String  Type = "string"
+	Number  Type = "number"
 	Boolean Type = "boolean"
 	Null    Type = "null"
 	Invalid Type = "invalid"
+	//json schema only
+	Integer Type = "integer"
 )
 
 func JsonType(raw json.RawMessage) Type {
@@ -45,3 +45,15 @@ func JsonType(raw json.RawMessage) Type {
 		return Invalid
 	}
 }
+
+type Format string
+
+const (
+	FormatInt32        Format = "int32"
+	FormatInt64        Format = "int64"
+	FormatFloat        Format = "float"
+	FormatDouble       Format = "double"
+	FormatDateTime     Format = "date-time"
+	FormatURI          Format = "uri"
+	FormatURIReference Format = "uri-reference"
+)

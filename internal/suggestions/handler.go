@@ -7,6 +7,8 @@ import (
 	"customcomplete/internal/errs"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/store"
 	"customcomplete/internal/textprocessing"
 	"customcomplete/internal/transport"
@@ -27,50 +29,63 @@ import (
 
 var (
 	//go:embed suggestions.html
-	tmpl           string
-	supportedTypes                 = mediatypes.Types{mediatypes.HTML, mediatypes.Linkset, mediatypes.LinksetJSON}
-	Path           weblinking.Path = weblinking.RootPath.Join("suggestions")
+	tmpl string
 )
 
 const (
 	limitDefault           = 5
 	limitMax               = 100
 	maxSuggestionsInHeader = 10
-	limitBytesLinkHeader   = 4 << 10 //4 KiB
 	// bump for changes that should affect the ETag
 	version = 1
 )
 
-type queries struct {
-	autocomplete struct {
-		doc []*sql.Stmt
-		all []*sql.Stmt
+func Meta() (meta.Meta, error) {
+	metaPath, err := meta.NewMetaPath(
+		routes.SuggestionsPath,
+		nil,
+		i18n.T(i18n.NavigationSuggestions),
+		i18n.T(i18n.HomeSuggestionsDescription),
+		meta.Get{
+			Responses: meta.Responses{
+				{Type: mediatypes.HTML},
+				{Type: mediatypes.LinksetJSON},
+				{Type: mediatypes.Linkset},
+			},
+			CacheControl: meta.CacheNoCache,
+		},
+		meta.Links{
+			meta.NewMetaLink(
+				weblinking.Up,
+				routes.RootPath,
+				i18n.T(i18n.DocsDocHomeDescription),
+			),
+		},
+		meta.MetaPathConfig{
+			DocPath:  routes.DocsPath.Join("suggestions"),
+			SpecPath: routes.DocsSpecsPath,
+		},
+	)
+	if err != nil {
+		return nil, err
 	}
-	nextWord struct {
-		doc []*sql.Stmt
-		all []*sql.Stmt
-	}
-	eTagAll *sql.Stmt
-	metaDoc *sql.Stmt
-}
-
-type clientData struct {
-	Text         string
-	FilterTextID int64
-	Limit        int64
+	return meta.Meta{routes.SuggestionsPath: metaPath}, nil
 }
 
 type handler struct {
 	queries  queries
 	template map[language.Tag]*template.Template
+	meta     meta.Meta
 }
 
-func (h *handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /suggestions", redirectCanonical(h.suggest))
+func (h *handler) Register(mux *transport.Mux) {
+	suggestions := h.meta.MustPath(routes.SuggestionsPath)
+	mux.HandleOptions(suggestions, h.options)
+	mux.HandleGet(suggestions, redirectCanonical(h.suggest))
 }
 
-func NewHandler(db store.Read, baseTemplates *ui.BaseTemplates) (h *handler, err error) {
-	h = &handler{}
+func NewHandler(db store.Read, baseTemplates *ui.BaseTemplates, m meta.Meta) (h *handler, err error) {
+	h = &handler{meta: m}
 	if h.queries, err = prepareQueries(db); err != nil {
 		return
 	}
@@ -78,27 +93,38 @@ func NewHandler(db store.Read, baseTemplates *ui.BaseTemplates) (h *handler, err
 	return
 }
 
+func (h *handler) options(w http.ResponseWriter, r *http.Request) {
+	metaOptions := h.meta.MustOptions(routes.SuggestionsPath, i18n.LangTagFromContext(r.Context()))
+	transport.SetHeaders(w.Header(), metaOptions.Headers())
+	w.Header().Set("Link", metaOptions.Links().String())
+	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+}
+
+type clientData struct {
+	Text         string
+	FilterTextID string
+	Limit        int64
+}
+
 func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	langTag := i18n.LangTagFromContext(r.Context())
 	T := i18n.Func(langTag)
+	metaGet := h.meta.MustGet(routes.SuggestionsPath, langTag)
 	responsetype, ok := transport.NegotiateOr406(w, r,
-		weblinking.New(weblinking.Up, weblinking.RootPath).WithTitle(T(i18n.NavigationHome)),
-		supportedTypes,
+		metaGet.Escape(),
+		metaGet.ResponseTypes(),
 	)
 	if !ok {
 		return
 	}
+	metaGet = metaGet.WithResponseType(responsetype)
 
 	var suggestions []string
 	var err error
 
 	clientData := clientData{
-		Text: r.URL.Query().Get("text"),
-	}
-
-	clientData.FilterTextID, err = strconv.ParseInt(r.URL.Query().Get("textID"), 10, 0)
-	if err != nil {
-		clientData.FilterTextID = 0
+		Text:         r.URL.Query().Get("text"),
+		FilterTextID: r.URL.Query().Get("textID"),
 	}
 
 	clientData.Limit, err = strconv.ParseInt(r.URL.Query().Get("limit"), 10, 0)
@@ -117,34 +143,38 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		args = append(args, ctxWord)
 	}
 
-	var docID *catalog.DocumentID
-	var ETag transport.ETagWeak
 	title := T(i18n.NavigationSuggestions)
-	filteredByTextID := clientData.FilterTextID != 0
+	var etagWeak transport.ETagWeak
+	var docID *catalog.DocumentID
+	filteredByTextID := len(clientData.FilterTextID) > 0
 	if filteredByTextID {
 		var docName constraints.Label
-		ETag, docID, docName, err = h.getETagDoc(clientData.FilterTextID, langTag, responsetype)
+		docID, err = h.getDocID(clientData.FilterTextID, langTag)
+		if err == nil {
+			etagWeak, docName, err = h.getETagDoc(*docID, langTag, responsetype)
+		}
 		if err != nil {
 			if errField, ok := errors.AsType[*errs.Field](err); ok {
-				h.respondErrorTextID(w, r, errField, clientData, title)
+				h.respondErrorTextID(w, r, metaGet, errField, clientData, title)
 				return
 			}
-			h.respondInternalErrorQuery(w, r, err, clientData, baseText, title)
+			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 			return
 		}
-		args = append(args, docID)
+		args = append(args, *docID)
 		title = T(i18n.SuggestionsTitleFilteredTextID, docName)
 	} else {
 		var state string
 		if err = h.queries.eTagAll.QueryRow(version).Scan(&state); err != nil {
-			h.respondInternalErrorQuery(w, r, err, clientData, baseText, title)
+			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 			return
 		}
-		ETag = transport.GetEtagWeak([]byte(state))
+		etagWeak = transport.GetEtagWeak([]byte(state))
 	}
 
-	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), ETag) {
-		w.Header().Set("ETag", string(ETag))
+	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+		transport.SetHeaders(w.Header(), metaGet.Headers())
+		w.Header().Set("ETag", string(etagWeak))
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -168,7 +198,7 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		rows, err = h.queries.autocomplete.all[len(ctx)].QueryContext(r.Context(), args...)
 	}
 	if err != nil {
-		h.respondInternalErrorQuery(w, r, err, clientData, baseText, title)
+		h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 		return
 	}
 	defer rows.Close()
@@ -176,25 +206,32 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var suggestion string
 		if err := rows.Scan(&suggestion); err != nil {
-			h.respondInternalErrorQuery(w, r, err, clientData, baseText, title)
+			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 			return
 		}
 		suggestions = append(suggestions, suggestion)
 	}
-	if rows.Err() != nil {
-		h.respondInternalErrorQuery(w, r, err, clientData, baseText, title)
+	if err := rows.Err(); err != nil {
+		h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 		return
 	}
 
 	if len(suggestions) == 0 && len(ctx) == 0 && prefix == "" {
-		h.respondNoTextsYet(w, r, clientData, responsetype)
+		h.respondNoTextsYet(w, r, metaGet, clientData, responsetype)
 		return
 	}
 
-	self := weblinking.New(weblinking.Self, Path).WithQuery(r.URL.Query())
-	links := append(linksGeneral(langTag), weblinking.AlternatesFor(self, langTag, responsetype, supportedTypes...)...)
-	links = append(links, self)
-	suggestionLink := weblinking.New(weblinking.Item, Path)
+	self := weblinking.New(weblinking.Self, routes.SuggestionsPath.URL()).
+		WithQuery(r.URL.Query()).
+		WithTitle(title)
+	altBase := weblinking.New(weblinking.Alternate, routes.SuggestionsPath.URL()).
+		WithQuery(r.URL.Query())
+	links := append(
+		metaGet.Links(nil).Exclude(weblinking.Self, weblinking.Alternate),
+		self,
+	)
+	links = append(links, weblinking.AlternatesFor(altBase, langTag, responsetype, i18n.SupportedLanguages, metaGet.ResponseTypes()...)...)
+	suggestionLink := weblinking.New(weblinking.Item, routes.SuggestionsPath.URL())
 	if docID != nil {
 		suggestionLink = suggestionLink.WithQueryVal("textID", strconv.FormatInt(int64(*docID), 10))
 	}
@@ -219,26 +256,28 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		transport.InternalError(w, r, err, pathBack(langTag, baseText, r.URL.Query()))
 		return
 	}
+	transport.SetHeaders(w.Header(), metaGet.Headers())
 	if responsetype == mediatypes.HTML {
-		w.Header().Set("Link", links.StringUpTo(limitBytesLinkHeader))
+		linkHeader, _ := links.StringUpTo(weblinking.DefaultMaxHeaderBytes)
+		w.Header().Set("Link", linkHeader)
 	}
-	w.Header().Set("ETag", string(ETag))
+	w.Header().Set("ETag", string(etagWeak))
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
 }
 
-func (h *handler) respondErrorTextID(w http.ResponseWriter, r *http.Request, errField *errs.Field, uData clientData, title string) {
+func (h *handler) respondErrorTextID(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, errField *errs.Field, uData clientData, title string) {
 	langTag := i18n.LangTagFromContext(r.Context())
 	T := i18n.Func(langTag)
 
 	q := r.URL.Query()
 	q.Del("textID")
-	backLink := weblinking.New(weblinking.Up, Path).
+	backLink := weblinking.New(weblinking.Up, routes.SuggestionsPath.URL()).
 		WithQuery(q).
 		WithTitle(T(i18n.SuggestionsBackToLast))
 
 	responsetype := transport.ResolveErrorContentType(r)
 
-	links := append(linksGeneral(langTag), backLink)
+	links := weblinking.Links{metaGet.Escape(), backLink}
 
 	var output []byte
 	var err error
@@ -251,8 +290,7 @@ func (h *handler) respondErrorTextID(w http.ResponseWriter, r *http.Request, err
 		if err == nil {
 			links = append(
 				links,
-				transport.ProblemErrorsPath.
-					Link(weblinking.DescribedBy).
+				weblinking.New(weblinking.DescribedBy, transport.ProblemErrorsPath.URL()).
 					WithTitle(T(i18n.NavigationDocumentation)),
 			)
 		}
@@ -274,33 +312,34 @@ func (h *handler) respondErrorTextID(w http.ResponseWriter, r *http.Request, err
 	transport.Write(r.Context(), w, output, responsetype, status)
 }
 
-func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, uData clientData, responsetype mediatypes.Type) {
+func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, uData clientData, responsetype mediatypes.Type) {
 	langTag := i18n.LangTagFromContext(r.Context())
 
 	T := i18n.Func(langTag)
 
-	links := append(linksGeneral(langTag), Path.Link(weblinking.Up))
+	links := metaGet.Links(nil)
 
 	var output []byte
 	var err error
 	switch responsetype {
 	case mediatypes.HTML:
-		output, err = h.bufferHTML(langTag, uData, []string{}, false, "", Path.Link(weblinking.Up), T(i18n.NavigationSuggestions), true)
+		output, err = h.bufferHTML(langTag, uData, []string{}, false, "", metaGet.Escape(), T(i18n.NavigationSuggestions), true)
 	case mediatypes.Linkset:
 		output = []byte(links.Linkset())
 	case mediatypes.LinksetJSON:
 		output, err = links.MarshalJSON()
 	}
 	if err != nil {
-		transport.InternalError(w, r, err, Path.Link(weblinking.Up))
+		transport.InternalError(w, r, err, metaGet.Escape())
 		return
 	}
+	transport.SetHeaders(w.Header(), metaGet.Headers())
 	w.Header().Set("Link", links.String())
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
 
 }
 
-func (h *handler) respondInternalErrorQuery(w http.ResponseWriter, r *http.Request, errQuery error, uData clientData, baseText string, title string) {
+func (h *handler) respondInternalErrorQuery(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, errQuery error, uData clientData, baseText string, title string) {
 	slog.WarnContext(r.Context(), "Internal Error: "+errQuery.Error())
 
 	langTag := i18n.LangTagFromContext(r.Context())
@@ -325,7 +364,7 @@ func (h *handler) respondInternalErrorQuery(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	transport.SetErrorHeaders(w.Header())
-	w.Header().Set("Link", append(linksGeneral(langTag), backLink).String())
+	w.Header().Set("Link", weblinking.Links{metaGet.Escape(), backLink}.String())
 	transport.Write(r.Context(), w, output, responsetype, http.StatusInternalServerError)
 }
 
@@ -359,37 +398,56 @@ func parseContext(text string) (context []string, prefix string, baseText string
 	return words, prefix, baseText
 }
 
-func (h *handler) getETagDoc(rawID int64, langTag language.Tag, responseType mediatypes.Type) (ETag transport.ETagWeak, docID *catalog.DocumentID, docName constraints.Label, err error) {
-	var ok bool
-	var id catalog.DocumentID
+func (h *handler) getDocID(rawID string, langTag language.Tag) (docID *catalog.DocumentID, err error) {
 	T := i18n.Func(langTag)
-	id, ok = catalog.ParseDocumentIDFromInt64(rawID)
-	if !ok {
-		return "", nil, "", new(errs.FieldFromCoded("textID", errs.NotFound(), T(i18n.SuggestionsFilterTextError)+" "+T(i18n.SuggestionsFilterTextNotFound)))
+	var id catalog.DocumentID
+	id, err = catalog.ParseDocumentID(rawID)
+	if err != nil {
+		if errCoded, ok := errors.AsType[*errs.Coded](err); ok {
+			var reason string
+			switch errCoded.Code() {
+			case errs.CodeType:
+				reason = T(i18n.SuggestionsFilterTextWrongType)
+			case errs.CodeMinimum:
+				rawIDInt64, _ := strconv.ParseInt(rawID, 10, 64)
+				reason = T(
+					i18n.SuggestionsFilterTextMinimum,
+					errs.ParamOr(*errCoded, errs.Limit, constraints.IdentifierMinimum),
+					errs.ParamOr(*errCoded, errs.Actual, rawIDInt64),
+				)
+			}
+			return docID, new(errs.FieldFromCoded("textID", *errCoded, T(i18n.SuggestionsFilterTextError)+" "+reason))
+		}
 	}
 	docID = &id
+	return
+}
+
+func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, responseType mediatypes.Type) (ETag transport.ETagWeak, docName constraints.Label, err error) {
+	T := i18n.Func(langTag)
 	var state string
 	var status catalog.SourceStatus
 	if err = h.queries.metaDoc.QueryRow(version, docID).Scan(&state, &status, &docName); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, "", new(errs.FieldFromCoded("textID", errs.NotFound(), T(i18n.SuggestionsFilterTextError)+" "+T(i18n.SuggestionsFilterTextNotFound)))
+			return "", "", new(errs.FieldFromCoded("textID", errs.NotFound(), T(i18n.SuggestionsFilterTextError)+" "+T(i18n.SuggestionsFilterTextNotFound)))
 		}
 		return
 	}
 	var reason string
 	switch status {
 	case catalog.StatusComplete:
-		return transport.GetEtagWeak([]byte([]byte(state + "|" + responseType.String() + "|" + langTag.String()))), docID, docName, nil
+		return transport.GetEtagWeak([]byte([]byte(state + "|" + responseType.String() + "|" + langTag.String()))), docName, nil
 	case catalog.StatusFailed:
 		reason = T(i18n.SuggestionsFilterTextProcessingFailed)
 	case catalog.StatusPending, catalog.StatusProcessing:
 		reason = T(i18n.SuggestionsFilterTextProcessingIncomplete)
 	}
 
-	return "", nil, "", new(errs.FieldFromCoded("textID", errs.Conflict(catalog.StatusComplete, status), reason))
+	return "", "", new(errs.FieldFromCoded("textID", errs.Conflict(catalog.StatusComplete, status), reason))
 }
 
 func (h *handler) bufferHTML(langTag language.Tag, uData clientData, suggestions []string, hasErrorQuery bool, errMessage string, linkBack weblinking.Link, title string, NoTexts bool) ([]byte, error) {
+	metaGet := h.meta.MustGet(routes.SuggestionsPath, langTag)
 
 	return ui.BufferHTML(h.template[langTag], struct {
 		Base ui.BaseDataHTML
@@ -401,12 +459,10 @@ func (h *handler) bufferHTML(langTag language.Tag, uData clientData, suggestions
 		NoTexts       bool
 	}{
 		Base: ui.BaseDataHTML{
-			Title: title,
-			Lang:  langTag,
-			Breadcrumbs: weblinking.Links{
-				weblinking.New(weblinking.Up, weblinking.RootPath).
-					WithTitle(i18n.Func(langTag)(i18n.NavigationHome)),
-			},
+			Title:           title,
+			MetaDescription: metaGet.Description(),
+			Lang:            langTag,
+			Breadcrumbs:     metaGet.Ancestors(),
 		},
 		clientData:    uData,
 		Suggestions:   suggestions,
@@ -417,15 +473,8 @@ func (h *handler) bufferHTML(langTag language.Tag, uData clientData, suggestions
 	})
 }
 
-func linksGeneral(langTag language.Tag) weblinking.Links {
-	T := i18n.Func(langTag)
-	return weblinking.Links{
-		weblinking.New(weblinking.Up, weblinking.RootPath).WithTitle(T(i18n.NavigationHome)),
-	}
-}
-
 func pathBack(langTag language.Tag, baseText string, query url.Values) weblinking.Link {
-	out := weblinking.New(weblinking.Up, Path).
+	out := weblinking.New(weblinking.Up, routes.SuggestionsPath.URL()).
 		WithQueryVal("text", baseText).
 		WithTitle(i18n.Translate(langTag, i18n.SuggestionsBackToLast))
 	if query.Has("textID") {

@@ -25,8 +25,7 @@ type BaseDataHTML struct {
 }
 
 const (
-	nameBase        = "base.html"
-	HiddenFieldEtag = "If-Match"
+	nameBaseHTML = "base.html"
 )
 
 var (
@@ -52,7 +51,7 @@ func buildBaseTemplatesHTML() (map[language.Tag]*template.Template, error) {
 			},
 		}
 
-		template, err := template.New(nameBase).Funcs(funcs).Parse(templateBaseHTML)
+		template, err := template.New(nameBaseHTML).Funcs(funcs).Parse(templateBaseHTML)
 		if err != nil {
 			return nil, err
 		}
@@ -103,9 +102,9 @@ func (baseTemplates *BaseTemplates) BuildHTML(templates ...string) (map[language
 
 func BufferHTML(tmpl *template.Template, data any) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteTemplate(&buf, nameBase, data); err != nil {
+	if err := tmpl.ExecuteTemplate(&buf, nameBaseHTML, data); err != nil {
 		log.Printf("template error: %v", err)
-		return nil, fmt.Errorf(`cant buffer html template "%s": %w`, nameBase, err)
+		return nil, fmt.Errorf(`cant buffer html template "%s": %w`, nameBaseHTML, err)
 	}
 	return buf.Bytes(), nil
 }

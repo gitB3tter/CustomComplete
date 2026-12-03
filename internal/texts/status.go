@@ -4,12 +4,13 @@ import (
 	"context"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/errs"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -23,13 +24,28 @@ import (
 )
 
 var (
-	supportedMediaTypesStatus = mediatypes.Types{mediatypes.TextEventStream, mediatypes.HTML, mediatypes.JSON}
 	//go:embed status.html
 	templateStatusHTML string
 	//go:embed partials/status.html
 	templateStatusPartialsHTML string
-	StatusSchemaPath           weblinking.Path = ItemSchemaPath.Join("status")
+	StatusPathPattern          httpath.PathTemplate = ItemPathPattern.Join("status")
+	StatusSchemaPath           httpath.Path         = schemaPath.Join("item", "status")
 )
+
+func getStatusTranslation(status catalog.SourceStatus, langTag language.Tag) string {
+	var message i18n.Key
+	switch status {
+	case catalog.StatusPending:
+		message = i18n.TextsStatusPending
+	case catalog.StatusProcessing:
+		message = i18n.TextsStatusProcessing
+	case catalog.StatusFailed:
+		message = i18n.TextsStatusFailed
+	case catalog.StatusComplete:
+		message = i18n.TextsStatusComplete
+	}
+	return i18n.Translate(langTag, message)
+}
 
 type StatusSnapshot struct {
 	StatusData
@@ -54,10 +70,10 @@ func StatusSchema(langTag language.Tag) schema.Root {
 			),
 		"message": schema.Schema{Type: schema.String}.
 			WithExamples(
-				T(i18n.TextStatusPending),
-				T(i18n.TextStatusProcessing),
-				T(i18n.TextStatusComplete),
-				T(i18n.TextStatusFailed),
+				T(i18n.TextsStatusPending),
+				T(i18n.TextsStatusProcessing),
+				T(i18n.TextsStatusComplete),
+				T(i18n.TextsStatusFailed),
 			),
 	}
 
@@ -75,7 +91,7 @@ func StatusSchema(langTag language.Tag) schema.Root {
 	}
 
 	return schema.NewRoot(StatusSchemaPath, required).
-		WithTitle(T(i18n.NavigationTextStatus, T(i18n.DocsSpecsExampleTextName))).
+		WithTitle(T(i18n.TextsStatusTitle, T(i18n.DocsSpecsExampleTextName))).
 		WithOptional(optional)
 }
 
@@ -91,43 +107,33 @@ func newStatusData(Status catalog.SourceStatus, Message string) StatusData {
 	}
 }
 
-func TextsStatusPath(docID catalog.DocumentID) weblinking.Path {
-	return TextsItemPath(docID).Join("status")
-}
-
-func (h *handler) registerStatus(mux *http.ServeMux) {
-	mux.Handle("GET /texts/{textID}/status",
-		transport.NoBody(h.status))
-}
-
 func (h *handler) initStatus(base *ui.BaseTemplates) (err error) {
 	h.statusTemplate, err = base.BuildHTML(templateStatusHTML, templateStatusPartialsHTML)
 	return
 }
 
 func (h *handler) status(w http.ResponseWriter, r *http.Request) {
-
-	langTag := i18n.LangTagFromContext(r.Context())
-
-	responseType, ok := transport.NegotiateOr406(w, r, collectionLink(langTag), supportedMediaTypesStatus)
-	if !ok {
-		return
-	}
 	ctx := r.Context()
+	langTag := i18n.LangTagFromContext(ctx)
+	T := i18n.Func(langTag)
+	metaGet := h.meta.MustGet(StatusPathPattern, langTag)
+	escapeParent := metaGet.Escape()
 
-	docID, doc, proceed := h.getDocOrRespond(w, r)
+	responseType, proceed := transport.NegotiateOr406(w, r, escapeParent, metaGet.ResponseTypes())
 	if !proceed {
 		return
 	}
+	metaGet = metaGet.WithResponseType(responseType)
 
-	T := i18n.Func(langTag)
-
-	//no more progress events updates
-	if (doc.Status == catalog.StatusComplete || doc.Status == catalog.StatusFailed) && responseType == mediatypes.TextEventStream {
-		w.Header().Set("Link", itemLinkAbout(docID, doc.Name).String())
-		w.WriteHeader(http.StatusNoContent)
+	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
+	if !proceed {
 		return
 	}
+	metaGet = metaGet.WithParams(itemParams(docID))
+	itemEscape := metaGet.Escape().WithTitle(string(doc.Name))
+	links := metaGet.Links(map[httpath.Pattern][]meta.LinkExpand{
+		ItemPathPattern: {{Title: string(doc.Name)}},
+	})
 
 	switch responseType {
 	case mediatypes.HTML:
@@ -138,23 +144,23 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 			ID     catalog.DocumentID
 		}{
 			Base: ui.BaseDataHTML{
-				Title:           T(i18n.NavigationTextStatus, doc.Name),
-				MetaDescription: T(i18n.TextStatusMetaDescription, doc.Name),
+				Title:           T(i18n.TextsStatusTitle, doc.Name),
+				MetaDescription: T(i18n.TextsStatusMetaDescription, doc.Name),
 				Lang:            langTag,
 				NoIndex:         true,
-				Back:            itemLinkAbout(docID, doc.Name),
-				Links:           weblinking.Links{itemLinkAbout(docID, doc.Name)},
+				Back:            itemEscape,
 			},
 			itemData: newItemData(doc),
 			Status:   newStatusData(doc.Status, getStatusTranslation(doc.Status, langTag)),
+			ID:       docID,
 		})
 		if err != nil {
-			respondInternalErrorSubresource(w, r, err, docID, doc.Name)
+			transport.InternalError(w, r, err, itemEscape)
 			return
 		}
-		transport.SetDontCache(w.Header())
-		w.Header().Set("Link", itemLinkAbout(docID, doc.Name).String())
-		transport.Write(r.Context(), w, output, responseType, http.StatusOK)
+		transport.SetHeaders(w.Header(), metaGet.Headers())
+		w.Header().Set("Link", links.String())
+		transport.Write(ctx, w, output, responseType, http.StatusOK)
 		return
 	case mediatypes.JSON:
 		snapshot := StatusSnapshot{
@@ -167,45 +173,53 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 			snapshot.Progress = progress.Percentage
 			snapshot.Stage = T(progress.Message, progress.ArgsMessage...)
 		} else if !errs.HasCode(err, errs.CodeNotFound) {
-			transport.InternalError(w, r, err, itemLinkUp(docID, doc.Name))
+			transport.InternalError(w, r, err, itemEscape)
 			return
 		}
 		body, err := json.Marshal(snapshot)
 		if err != nil {
-			respondInternalErrorSubresource(w, r, err, docID, doc.Name)
+			transport.InternalError(w, r, err, itemEscape)
 			return
 		}
-		transport.SetDontCache(w.Header())
-		w.Header().Set("Link", weblinking.Links{
-			itemLinkAbout(docID, doc.Name),
-			weblinking.New(weblinking.DescribedBy, StatusSchemaPath),
-		}.String())
+		transport.SetHeaders(w.Header(), metaGet.Headers())
+		w.Header().Set("Link", links.String())
 		transport.Write(ctx, w, body, responseType, http.StatusOK)
 		return
+	case mediatypes.TextEventStream:
+		//no more progress events updates
+		if doc.Status == catalog.StatusComplete || doc.Status == catalog.StatusFailed {
+			transport.SetHeaders(w.Header(), metaGet.Headers())
+			w.Header().Set("Link", links.String())
+			transport.WriteNoBody(ctx, w, http.StatusNoContent)
+			return
+		}
+	default:
+		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 
 	updates, latest, hasLatest, unsub, err := h.service.SubscribeDocumentProgress(docID)
 	if err != nil {
-		transport.InternalError(w, r, err, itemLinkUp(docID, doc.Name))
+		transport.InternalError(w, r, err, itemEscape)
 		return
 	}
 	defer unsub()
 	rc := http.NewResponseController(w)
 
 	if err := rc.SetWriteDeadline(time.Now().Add(3 * time.Minute)); err != nil {
-		transport.InternalError(w, r, err, itemLinkAbout(docID, doc.Name))
+		transport.InternalError(w, r, err, itemEscape)
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	transport.SetNoCache(w.Header())
+	transport.SetHeaders(w.Header(), metaGet.Headers())
+	w.Header().Set("Link", links.String())
+	w.Header().Set("Content-Type", responseType.String())
 	w.Header().Set("Connection", "keep-alive")
 
 	if err := rc.Flush(); err != nil {
 		if errors.Is(err, http.ErrNotSupported) {
 			return
 		}
-		respondInternalErrorSubresource(w, r, fmt.Errorf("error initiating ResponseController for SSE: %w", err), docID, doc.Name)
+		transport.InternalError(w, r, fmt.Errorf("error initiating ResponseController for SSE: %w", err), itemEscape)
 		return
 	}
 
@@ -305,6 +319,19 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *handler) statusOptions(w http.ResponseWriter, r *http.Request) {
+	metaOptions := h.meta.MustOptions(StatusPathPattern, i18n.LangTagFromContext(r.Context()))
+	docID, _, proceed := h.getDocOrRespond(w, r, metaOptions.Escape())
+	if !proceed {
+		return
+	}
+	metaOptions = metaOptions.WithParams(itemParams(docID))
+
+	transport.SetHeaders(w.Header(), metaOptions.Headers())
+	w.Header().Set("Link", metaOptions.Links().String())
+	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+}
+
 func (h *handler) respondWithFinalStatus(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, docID catalog.DocumentID) {
 	buf := make([]byte, 0, 256)
 	doc, err := h.service.GetDocument(docID)
@@ -315,7 +342,7 @@ func (h *handler) respondWithFinalStatus(ctx context.Context, w http.ResponseWri
 		buf = append(buf, "unknown"...)
 		buf = append(buf, "\n\n"...)
 		buf = append(buf, "event: done\ndata: "...)
-		buf = append(buf, i18n.TranslateFuncFromContext(ctx)(i18n.TextStatusUnknown)...)
+		buf = append(buf, i18n.TranslateFuncFromContext(ctx)(i18n.TextsStatusUnknown)...)
 		buf = append(buf, "\n\n"...)
 		if _, err := w.Write(buf); err != nil {
 			return

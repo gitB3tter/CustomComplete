@@ -4,8 +4,11 @@ import (
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/logging"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/weblinking"
+	"log/slog"
 	"net/http"
+	"runtime/debug"
 )
 
 func MB(mb int) (byte int64) {
@@ -30,7 +33,7 @@ func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int
 			return
 		}
 
-		linkHome := weblinking.New(weblinking.Up, weblinking.RootPath).WithTitle(T(i18n.NavigationHome))
+		linkHome := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome))
 
 		if r.ContentLength > maxBodySize {
 			ContentTooLarge(w, r, i18n.FormatBytesLocale(maxBodySize, langTag), linkHome)
@@ -58,7 +61,7 @@ func NoBody(next http.HandlerFunc) http.HandlerFunc {
 	return LimitBody(next, mediatypes.Types{}, 0)
 }
 
-func NegotiateLanguague(next http.Handler) http.Handler {
+func NegotiateLanguage(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		tag := i18n.ResolveFromHeader(r.Header.Get("Accept-Language"))
@@ -90,5 +93,54 @@ func Log(next http.Handler) http.Handler {
 		lw := &logWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(lw, r)
 		logging.EndLog(r, lw.status)
+	})
+}
+
+type recoverWriter struct {
+	http.ResponseWriter
+	written bool
+}
+
+func (w *recoverWriter) WriteHeader(code int) {
+	w.written = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *recoverWriter) Write(b []byte) (int, error) {
+	w.written = true
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *recoverWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func Recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rw := &recoverWriter{ResponseWriter: w}
+		defer func() {
+			v := recover()
+			if v == nil {
+				return
+			}
+			if v == http.ErrAbortHandler {
+				panic(v)
+			}
+
+			slog.ErrorContext(r.Context(), "panic recovered",
+				slog.Any("panic", v),
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.Bool("response_started", rw.written),
+				slog.String("stack", string(debug.Stack())),
+			)
+
+			if !rw.written {
+				SetDontCache(rw.Header())
+				http.Error(rw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			}
+		}()
+
+		next.ServeHTTP(rw, r)
 	})
 }

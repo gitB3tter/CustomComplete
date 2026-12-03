@@ -3,9 +3,10 @@ package transport
 import (
 	"context"
 	"customcomplete/internal/errs"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"fmt"
 
@@ -14,9 +15,9 @@ import (
 
 // RFC 9457 Problem Details
 type Problem struct {
-	Type   weblinking.Path `json:"type,omitempty"`
-	Title  string          `json:"title,omitempty"`
-	Detail string          `json:"detail,omitempty"`
+	Type   httpath.Path `json:"type,omitzero"`
+	Title  string       `json:"title,omitempty"`
+	Detail string       `json:"detail,omitempty"`
 }
 
 // Extension
@@ -32,8 +33,8 @@ type Conflict struct {
 }
 
 var (
-	ProblemErrorsPath  weblinking.Path = weblinking.DocsPath.Join("problems", "errors")
-	ProblemGenericPath weblinking.Path = weblinking.DocsPath.Join("problems", "generic")
+	ProblemErrorsPath  httpath.Path = routes.DocsPath.Join("problems", "errors")
+	ProblemGenericPath httpath.Path = routes.DocsPath.Join("problems", "generic")
 )
 
 func ProblemsErrorsSchema(langTag language.Tag) schema.Root {
@@ -66,7 +67,7 @@ func ProblemGenericSchema(langTag language.Tag) schema.Root {
 	return schema.NewRoot(
 		ProblemGenericPath,
 		required,
-	)
+	).WithTitle(i18n.Translate(langTag, i18n.NavigationDocsProblemsGeneric))
 }
 
 func ProblemFieldError(ctx context.Context, errsField errs.Fields, detail string) ([]byte, error) {
