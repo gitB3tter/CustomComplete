@@ -1,6 +1,8 @@
 package texts
 
 import (
+	"customcomplete/internal/cache"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
@@ -18,7 +20,7 @@ import (
 var (
 	//go:embed collection.html
 	collectionTemplate string
-	CollectionPath     httpath.Path = routes.RootPath.Join("texts")
+	CollectionPath     httpath.Path = routes.TextsCollectionPath
 )
 
 func (h *handler) initCollection(base *ui.BaseTemplates) (err error) {
@@ -28,19 +30,15 @@ func (h *handler) initCollection(base *ui.BaseTemplates) (err error) {
 
 func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 
-	langTag := i18n.LangTagFromContext(r.Context())
-	metaGet := h.meta.MustGet(CollectionPath, langTag)
-
-	responseType, proceed := transport.NegotiateOr406(w, r,
-		metaGet.Escape(), metaGet.ResponseTypes())
+	langTag, responseType, _, proceed := transport.NegotiateMeta(w, r, h.meta, CollectionPath)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithResponseType(responseType)
+	m := h.meta.Must(CollectionPath, langTag, nil)
 
 	refs, err := h.service.GetDocumentRefs()
 	if err != nil {
-		transport.InternalError(w, r, err, metaGet.Escape())
+		transport.InternalError(w, r, err, m.Escape())
 		return
 	}
 
@@ -56,28 +54,36 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	links := metaGet.Links(expand)
+	links := m.Links(responseType, expand)
 
-	var output []byte
+	var (
+		output         []byte
+		cookieConsumed bool
+	)
 	switch responseType {
 	case mediatypes.HTML:
 		data := struct {
 			Base       ui.BaseDataHTML
 			Items      weblinking.Links
-			Flash      string
 			CreateForm weblinking.Link
 		}{
 			Base: ui.BaseDataHTML{
-				Title:           metaGet.Title(),
-				MetaDescription: metaGet.Description(),
+				Title:           m.Title(),
+				MetaDescription: m.Description(),
 				Lang:            langTag,
-				Breadcrumbs:     metaGet.Ancestors(),
+				Breadcrumbs:     m.Ancestors(),
+				Links:           links.Exclude(weblinking.Item, weblinking.CreateForm),
 			},
 			Items: links.Filter(weblinking.Item),
-			Flash: consumeFlash(w, r, CollectionPath, flashDeleted),
 		}
 		if createForm, ok := links.First(weblinking.CreateForm); ok {
 			data.CreateForm = createForm
+		}
+		if _, cookieConsumed = consumeFlash(w, r, CollectionPath, flashDeleted); cookieConsumed {
+			data.Base.Banner = ui.Banner{
+				Kind:    ui.BannerSuccess,
+				Message: h.meta.MustResource(ItemPathPattern).Delete.Success(langTag),
+			}
 		}
 		output, err = ui.BufferHTML(h.collectionTemplate[langTag], data)
 	case mediatypes.LinksetJSON:
@@ -88,25 +94,29 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 	if err != nil {
-		transport.InternalError(w, r, err, metaGet.Escape())
+		transport.InternalError(w, r, err, m.Escape())
 		return
 	}
 
-	transport.SetHeaders(w.Header(), metaGet.Headers())
-	etagWeak := transport.GetEtagWeak(output)
-	w.Header().Set("ETag", string(etagWeak))
 	w.Header().Set("Link", links.Exclude(weblinking.Item).String())
-	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
-		w.WriteHeader(http.StatusNotModified)
-		return
+	transport.SetHeaders(w.Header(), m.GetHeaders(responseType))
+	if cookieConsumed {
+		w.Header().Set("Cache-Control", cache.NoStore.String())
+	} else {
+		etagWeak := conditional.GetEtagWeak(output)
+		w.Header().Set("ETag", conditional.ETag(etagWeak))
+		if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+			transport.WriteNoBody(w, http.StatusNotModified)
+			return
+		}
 	}
 
 	transport.Write(r.Context(), w, output, responseType, http.StatusOK)
 }
 
 func (h *handler) collectionOptions(w http.ResponseWriter, r *http.Request) {
-	metaOptions := h.meta.MustOptions(CollectionPath, i18n.LangTagFromContext(r.Context()))
-	transport.SetHeaders(w.Header(), metaOptions.Headers())
-	w.Header().Set("Link", metaOptions.Links().String())
-	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+	res := h.meta.Must(CollectionPath, i18n.LangTagFromContext(r.Context()), nil)
+	transport.SetHeaders(w.Header(), res.OptionsHeaders())
+	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	transport.WriteNoBody(w, http.StatusNoContent)
 }

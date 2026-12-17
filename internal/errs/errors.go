@@ -5,6 +5,7 @@ import "customcomplete/internal/schema"
 var (
 	errNotFound             = Coded{c: CodeNotFound}
 	errRequired             = Coded{c: CodeRequired}
+	errNotBlank             = Coded{c: CodeNotBlank}
 	errReadOnly             = Coded{c: CodeReadOnly}
 	errAdditionalProperties = Coded{c: CodeAdditionalProperties}
 )
@@ -25,15 +26,19 @@ func AdditionalProperties() Coded {
 }
 
 func Blank() Coded {
-	return Coded{
-		c: CodeRequired,
-		p: Params{Rule: NotBlank},
-	}
+	return errNotBlank
 }
 
 func Minimum(limit int64, actual int64) Coded {
 	return Coded{
 		c: CodeMinimum,
+		p: Params{Limit: limit, Actual: actual},
+	}
+}
+
+func Maximum(limit int64, actual int64) Coded {
+	return Coded{
+		c: CodeMaximum,
 		p: Params{Limit: limit, Actual: actual},
 	}
 }

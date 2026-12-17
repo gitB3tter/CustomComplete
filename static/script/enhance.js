@@ -12,19 +12,6 @@ window.addEventListener("popstate", () => {
     }
 });
 
-document.addEventListener('click', (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    const anchor = (e.target instanceof HTMLAnchorElement) ? e.target.closest('a[data-dialog]') : null;
-    if (!(anchor instanceof HTMLAnchorElement)) {
-        return;
-    }
-    const dialog = document.getElementById(anchor.dataset.dialog ?? '')
-    if (dialog instanceof HTMLDialogElement) {
-        e.preventDefault();
-        dialog.showModal();
-    }
-});
-
 /**
  * 
  * @param {string} s 
@@ -46,7 +33,7 @@ function replacePlaceholders(s, ...args) {
  * @typedef {Object} FormControlError
  * @property {string} id - id of the invalid formcontrol
  * @property {string} reason - (to be shown) errormessage
- * @property {keyof typeof validity|undefined} code - type of error
+ * @property {keyof typeof validity | 'unknown' | undefined} code - type of error
  * @property {Record<string, any>} errors
  */
 
@@ -55,6 +42,7 @@ function replacePlaceholders(s, ...args) {
  */
 const validity = {
     required: 'required',
+    notBlank: 'notBlank',
     minWords: 'minWords',
     maxCodePoints: 'maxCodePoints',
     maxBytes: 'maxBytes',
@@ -178,36 +166,36 @@ function isValidateableElement(el) {
 
 
 
-/**
- * 
- * @param {string} prefix 
- */
-function setTitleErrorPrefix(prefix) {
-    const titleElement = document.querySelector('title');
-    if (!titleElement || 'error' in titleElement.dataset) {
-        return;
-    }
-    if (prefix !== '') {
-        document.title = `${prefix}: ${document.title}`;
-    } else {
-        document.title = `Error: ${document.title}`;
-    }
-    titleElement.dataset.error = prefix;
+function getTitleErrorPrefix() {
+    return document.querySelector('title')?.dataset.errorPrefix || 'Error';
 }
 
+function setTitleErrorPrefix() {
+    const prefix = getTitleErrorPrefix();
+    if (!document.title.startsWith(`${prefix}: `)) {
+        document.title = `${prefix}: ${document.title}`;
+    }
+}
 
 function clearTitleErrorPrefix() {
-    const titleElement = document.querySelector('title');
-    const prefix = titleElement?.dataset.error;
-    if (!titleElement || !prefix) {
-        return;
-    }
-
+    const prefix = getTitleErrorPrefix();
     if (document.title.startsWith(`${prefix}: `)) {
         document.title = document.title.slice(prefix.length + 2);
     }
+}
 
-    delete titleElement.dataset.error;
+/**
+ * Replaces the existing `main > .banner` slot in `root` (or prepends if absent).
+ * @param {Document} root
+ * @param {HTMLElement} newBanner
+ */
+function replaceBanner(root, newBanner) {
+    const existing = root.querySelector('main > .banner');
+    if (existing) {
+        existing.replaceWith(newBanner);
+    } else {
+        root.querySelector('main')?.prepend(newBanner);
+    }
 }
 
 //-- enhanced-form
@@ -225,7 +213,7 @@ function clearTitleErrorPrefix() {
 
     /**
      * @typedef {object} ValidationProblem
-     * @property {"/docs/problems/validation"} type
+     * @property {"/docs/problems/errors"} type
      * @property {string} title
      * @property {InvalidParam[]} errors
      */
@@ -256,6 +244,7 @@ function clearTitleErrorPrefix() {
     /** @param {unknown} v @returns {v is GenericProblem} */
     function isGenericProblem(v) {
         return !!v && typeof v === 'object'
+            && !Array.isArray(v)
             && 'detail' in v
             && typeof v.detail === 'string'
     }
@@ -292,14 +281,14 @@ function clearTitleErrorPrefix() {
 
         for (const error of problem.errors) {
             const id = getIdFromName(form, error.name);
-            const code = error.code
-            if (id !== null && isValidityCode(code)) {
+            const code = error.code;
+            if (id !== null) {
                 errors.push({
                     id: id,
-                    code: code,
+                    code: isValidityCode(code) ? code : 'unknown',
                     errors: error.errors,
                     reason: error.reason
-                })
+                });
             }
         }
 
@@ -348,12 +337,6 @@ function clearTitleErrorPrefix() {
         #errorBanner;
 
         /**
-        * current shown banner
-        * @type {HTMLElement|undefined}
-        */
-        #currBanner;
-
-        /**
          * @type {HTMLLIElement|undefined}
          */
         #preconditionFailedListItem
@@ -362,11 +345,6 @@ function clearTitleErrorPrefix() {
          * @type {HTMLButtonElement|undefined}
          */
         #preconditionFailedSubmitButton
-
-        /**
-         * @type {string|undefined}
-         */
-        #errorTitlePrefix
 
         /**
          * error-summary shown for field-specific errors
@@ -390,17 +368,16 @@ function clearTitleErrorPrefix() {
             const form = this.querySelector('form');
             const errorSummary = document.getElementById('error-summary');
             const hasPrecondition = form?.elements?.namedItem('If-Match') != null;
+            const prefersRepresentation = this.getAttribute('prefer-return') === 'representation';
             const preconditionFailedListItem = /** @type {HTMLTemplateElement | null} */ (this.querySelector('template[data-precondition-list]'))?.content.firstElementChild?.cloneNode(true)
             const preconditionFailedSubmitButton = /** @type {HTMLTemplateElement | null} */ (this.querySelector('template[data-precondition-submit]'))?.content.firstElementChild?.cloneNode(true)
             const successBanner = /** @type {HTMLTemplateElement | null} */ (this.querySelector('template[data-success]'))?.content.firstElementChild?.cloneNode(true)
             const errorBanner = /** @type {HTMLTemplateElement | null} */ (this.querySelector('template[data-error]'))?.content.firstElementChild?.cloneNode(true);
-            const errorTitlePrefix = this.getAttribute('error-title-prefix');
 
             if (!(form instanceof HTMLFormElement)
                 || !(errorSummary instanceof HTMLElement)
-                || !(successBanner instanceof HTMLElement)
-                || !(errorBanner instanceof HTMLElement)
-                || !errorTitlePrefix) {
+                || (prefersRepresentation && !(successBanner instanceof HTMLElement))
+                || !(errorBanner instanceof HTMLElement)) {
                 return;
             }
             if (hasPrecondition) {
@@ -415,9 +392,8 @@ function clearTitleErrorPrefix() {
             this.#firstSubmit = true;
             this.#form = form;
             this.#errorSummary = errorSummary;
-            this.#succesBanner = successBanner;
+            this.#succesBanner = successBanner instanceof HTMLElement ? successBanner : undefined;
             this.#errorBanner = errorBanner;
-            this.#errorTitlePrefix = errorTitlePrefix;
 
             this.#abortController = new AbortController();
             const { signal } = this.#abortController;
@@ -427,6 +403,7 @@ function clearTitleErrorPrefix() {
 
         disconnectedCallback() {
             this.#abortController?.abort();
+            this.#init = false
         }
 
         /**
@@ -447,7 +424,7 @@ function clearTitleErrorPrefix() {
                     this.#applyEarlyRewards();
                     this.#firstSubmit = false;
                 }
-                applyErrors(errors, this.#errorSummary, this.#errorTitlePrefix ?? '');
+                applyErrors(errors, this.#errorSummary);
                 return;
             }
 
@@ -481,12 +458,12 @@ function clearTitleErrorPrefix() {
                     method: this.#form.method,
                 })
             } catch (error) {
-                this.#handleSubmitError(null, this.#errorTitlePrefix ?? '');
+                this.#handleSubmitError(null);
                 return
             }
 
             if (!response.ok) {
-                this.#handleSubmitError(response, this.#errorTitlePrefix ?? '');
+                this.#handleSubmitError(response);
                 return;
             }
 
@@ -527,21 +504,24 @@ function clearTitleErrorPrefix() {
 
         /**
          * @param {Response|null} response
-         * @param {string} titleErrorPrefix
          * @returns
          */
-        async #handleSubmitError(response, titleErrorPrefix) {
+        async #handleSubmitError(response) {
             let problem = null
             if (response && getBaseMediaType(response.headers.get('Content-Type') ?? '') === mediaTypeProblemJSON) {
                 try { problem = await response.json(); } catch { /* fall through */ }
                 if (isValidationProblem(problem) && this.#form && this.#errorSummary) {
                     const errors = problemtoFormControlErrors(problem, this.#form);
                     if (errors.length > 0) {
-                        applyErrors(errors, this.#errorSummary, titleErrorPrefix);
+                        if (this.#firstSubmit) {
+                            this.#applyEarlyRewards();
+                            this.#firstSubmit = false;
+                        }
+                        applyErrors(errors, this.#errorSummary);
                         return;
                     }
                 }
-                if (response.status === 412
+                if ((response.status === 412 || response.status === 428)
                     && this.#form && this.#errorSummary
                     && this.#preconditionFailedListItem && this.#preconditionFailedSubmitButton) {
                     await this.#applyPreconditionFailed(response.url);
@@ -549,13 +529,39 @@ function clearTitleErrorPrefix() {
                 }
             }
 
-            if (problem !== null && typeof problem === 'object' && !Array.isArray(problem)
-                && typeof problem.detail === 'string' && problem.detail.length > 0) {
-                this.#showErrorBanner(problem.detail, this.#errorTitlePrefix ?? '');
+            const detail = isGenericProblem(problem) ? problem.detail : '';
+
+            if (response && detail && this.#errorSummary) {
+                if (response.status === 413) {
+                    if (this.#form) {
+                        clearInvalidControls(this.#form);
+                    }
+                    const li = document.createElement('li');
+                    li.textContent = detail;
+                    applyLi(li, this.#errorSummary);
+                    return;
+                }
+                if (response.status === 404) {
+                    if (this.#form) {
+                        clearInvalidControls(this.#form);
+                    }
+                    const li = document.createElement('li');
+                    li.append(detail);
+                    const link = findRecoveryLink(response, ['collection', 'up']);
+                    if (link && link.href && link.title) {
+                        li.append(document.createElement('br'), createLinkAnchor(link));
+                    }
+                    applyLi(li, this.#errorSummary);
+                    return;
+                }
+            }
+
+            if (detail) {
+                this.#showErrorBanner(detail, findRecoveryLink(response, ['about']));
                 return;
             }
 
-            this.#showErrorBanner('', this.#errorTitlePrefix ?? '');
+            this.#showErrorBanner('', null);
         }
 
         /**
@@ -602,6 +608,7 @@ function clearTitleErrorPrefix() {
                 newIfMatch.value = newEtag;
                 this.#form.prepend(newIfMatch);
             }
+            clearInvalidControls(this.#form);
             applyLi(this.#preconditionFailedListItem, this.#errorSummary);
         }
 
@@ -615,21 +622,24 @@ function clearTitleErrorPrefix() {
             let html = await response.text();
             const dom = (new DOMParser()).parseFromString(html, "text/html");
             if (this.#succesBanner) {
-                dom.querySelector('main')?.prepend(this.#succesBanner)
+                const banner = this.#succesBanner.cloneNode(true);
+                if (banner instanceof HTMLElement) {
+                    replaceBanner(dom, banner);
+                }
             }
             updateHead(dom.head);
             document.body.replaceChildren(...dom.body.children);
             history.pushState(null, '', location);
-            currentPath = location;
+            currentPath = window.location.pathname + window.location.search;
             scrollAndFocus();
         }
 
         /**
          * 
          * @param {string} detail
-         * @param {string} titleErrorPrefix
+         * @param {ParsedLink | null} link
          */
-        #showErrorBanner(detail, titleErrorPrefix) {
+        #showErrorBanner(detail, link) {
             if (!this.#errorBanner) {
                 return
             }
@@ -638,22 +648,41 @@ function clearTitleErrorPrefix() {
                 return;
             }
             if (detail) {
-                const elementReplace = Banner.querySelector('[data-replace]')
-                if (elementReplace) {
-                    elementReplace.textContent = detail;
+                const p = Banner.querySelector('p');
+                if (p) {
+                    p.replaceChildren(detail);
+                    if (link && link.href && link.title) {
+                        const linkP = document.createElement('p');
+                        linkP.append(createLinkAnchor(link));
+                        p.after(linkP);
+                    }
                 }
             }
-            if (this.#currBanner) {
-                this.#currBanner.remove();
+            if (this.#form) {
+                clearInvalidControls(this.#form);
             }
-            this.#currBanner = Banner;
-            document.querySelector('main')?.prepend(Banner);
-            setTitleErrorPrefix(titleErrorPrefix);
+            if (this.#errorSummary) {
+                this.#errorSummary.querySelector('ul')?.replaceChildren();
+                this.#errorSummary.hidden = true;
+            }
+            replaceBanner(document, Banner);
+            setTitleErrorPrefix();
             Banner.focus();
         }
 
     }
     customElements.define('enhanced-form', EnhancedForm);
+
+    /** @param {HTMLFormElement} form */
+    function clearInvalidControls(form) {
+        form.querySelectorAll('[aria-invalid="true"], [data-invalid]').forEach((el) => {
+            if (isValidateableElement(el)) {
+                setValid(el, null);
+            } else if (el instanceof HTMLFieldSetElement) {
+                el.removeAttribute('data-invalid');
+            }
+        });
+    }
 
 
     /**
@@ -661,11 +690,15 @@ function clearTitleErrorPrefix() {
      * @param {HTMLLIElement} li 
      * @param {HTMLElement} errorSummary 
      */
-    function applyLi(li, errorSummary, errorTitlePrefix = 'Error') {
+    function applyLi(li, errorSummary) {
+        const banner = document.querySelector('main > .banner');
+        if (banner instanceof HTMLElement) {
+            banner.hidden = true;
+        }
         if (errorSummary instanceof HTMLElement) {
             errorSummary.querySelector('ul')?.replaceChildren(li);
             errorSummary.hidden = false;
-            setTitleErrorPrefix(errorTitlePrefix);
+            setTitleErrorPrefix();
             errorSummary.focus();
         }
     }
@@ -675,7 +708,7 @@ function clearTitleErrorPrefix() {
      * @param {FormControlError[]} errors
      * @param {HTMLElement|null} errorSummary
      */
-    function applyErrors(errors, errorSummary, errorTitlePrefix = 'Error') {
+    function applyErrors(errors, errorSummary) {
         /**
          * @type {Node[]}
          */
@@ -694,9 +727,14 @@ function clearTitleErrorPrefix() {
             applyError(error, control);
         }
 
+        const banner = document.querySelector('main > .banner');
+        if (banner instanceof HTMLElement) {
+            banner.hidden = true;
+        }
+
         if (errorSummary instanceof HTMLElement) {
             errorSummary.querySelector('ul')?.replaceChildren(...newErrorItems);
-            setTitleErrorPrefix(errorTitlePrefix);
+            setTitleErrorPrefix();
             errorSummary.hidden = false;
             errorSummary.focus();
         }
@@ -920,7 +958,7 @@ function clearTitleErrorPrefix() {
 
     //-- blank
 
-    const selectorBlank = ':is(input[type="text"], textarea)[data-rules$="not-blank"]:valid:not(:is(:disabled, :read-only))';
+    const selectorBlank = ':is(input[type="text"], textarea)[data-not-blank]:valid:not(:is(:disabled, :read-only))';
 
     /**
      * 
@@ -943,12 +981,12 @@ function clearTitleErrorPrefix() {
         }
         let defaultMessage = getErrorMessageDefault(control);
         if (!control.validity.customError || getErrorMessage(control) === defaultMessage) {
-            if (control.value.trim() === '') {
+            if (control.value.trim() === '' && (control.value.length > 0 || control.required)) {
                 return {
                     id: control.id,
-                    code: 'required',
+                    code: 'notBlank',
                     reason: defaultMessage,
-                    errors: { rule: 'not-blank' }
+                    errors: {}
                 };
             }
         }
@@ -974,6 +1012,9 @@ function clearTitleErrorPrefix() {
         validityState = control.dataset.invalid ?? ''
 
         switch (validityState) {
+            case 'notBlank':
+                valid = control.validity.valid && validateNotBlank(control) === null
+                break;
             case 'minWords':
                 valid = validateWordCount(control) === null
                 break;
@@ -982,6 +1023,9 @@ function clearTitleErrorPrefix() {
                 break;
             case 'invalid':
                 valid = validateFile(control) === null
+                break;
+            case 'unknown':
+                valid = control.validity.valid
                 break;
             default:
                 valid = control.validity.valid && validateNotBlank(control) === null
@@ -1220,6 +1264,226 @@ function getBaseMediaType(header) {
     return header.split(';')[0].trim().toLowerCase();
 }
 
+/**
+ * @typedef {object} ParsedLink
+ * @property {string} href
+ * @property {string} rel
+ * @property {string} title
+ * @property {string} [anchor]
+ */
+
+/**
+ * Decodes an RFC 8187 ext-value (charset "'" [ language ] "'" value-chars).
+ * Supports utf-8. Returns null if malformed or unsupported.
+ * @param {string} raw
+ * @returns {string | null}
+ */
+function decodeExtValue(raw) {
+    const firstQuote = raw.indexOf("'");
+    if (firstQuote === -1) return null;
+    const secondQuote = raw.indexOf("'", firstQuote + 1);
+    if (secondQuote === -1) return null;
+
+    const charset = raw.slice(0, firstQuote).toLowerCase();
+    if (charset !== 'utf-8') {
+        return null;
+    }
+
+    const encoded = raw.slice(secondQuote + 1);
+    try {
+        return decodeURIComponent(encoded);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Parses an HTTP Link header field value per RFC 8288 §3 and Appendix B.
+ * @param {string} header
+ * @returns {ParsedLink[]}
+ */
+function parseLinkHeader(header) {
+    if (!header) {
+        return [];
+    }
+
+    /** @type {ParsedLink[]} */
+    const links = [];
+    const len = header.length;
+    let i = 0;
+
+    const skipOWS = () => {
+        while (i < len && (header[i] === ' ' || header[i] === '\t')) {
+            i++;
+        }
+    };
+
+    while (i < len) {
+        skipOWS();
+        while (i < len && header[i] === ',') {
+            i++;
+            skipOWS();
+        }
+        if (i >= len || header[i] !== '<') {
+            break;
+        }
+
+        const closeIdx = header.indexOf('>', i + 1);
+        if (closeIdx === -1) {
+            break;
+        }
+        const href = header.slice(i + 1, closeIdx);
+        i = closeIdx + 1;
+
+        /** @type {string | undefined} */
+        let relRaw;
+        /** @type {string | undefined} */
+        let title;
+        /** @type {string | undefined} */
+        let titleStar;
+        /** @type {string | undefined} */
+        let anchor;
+        let malformed = false;
+
+        while (i < len) {
+            skipOWS();
+            if (i >= len) {
+                break;
+            }
+            if (header[i] === ',') {
+                i++;
+                break;
+            }
+            if (header[i] !== ';') {
+                malformed = true;
+                break;
+            }
+            i++; // consume ';'
+            skipOWS();
+
+            const nameStart = i;
+            while (i < len && header[i] !== '=' && header[i] !== ';' && header[i] !== ',' && header[i] !== ' ' && header[i] !== '\t') {
+                i++;
+            }
+            const paramName = header.slice(nameStart, i).toLowerCase();
+            skipOWS();
+
+            let paramVal = '';
+            if (i < len && header[i] === '=') {
+                i++;
+                skipOWS();
+                if (i < len && header[i] === '"') {
+                    i++;
+                    let closed = false;
+                    while (i < len) {
+                        const ch = header[i];
+                        if (ch === '"') {
+                            i++;
+                            closed = true;
+                            break;
+                        }
+                        if (ch === '\\' && i + 1 < len) {
+                            paramVal += header[i + 1];
+                            i += 2;
+                            continue;
+                        }
+                        paramVal += ch;
+                        i++;
+                    }
+                    if (!closed) {
+                        malformed = true;
+                        break;
+                    }
+                } else {
+                    const valStart = i;
+                    while (i < len && header[i] !== ';' && header[i] !== ',' && header[i] !== ' ' && header[i] !== '\t') {
+                        i++;
+                    }
+                    paramVal = header.slice(valStart, i);
+                }
+            }
+
+            if (paramName === 'rel' && relRaw === undefined) {
+                relRaw = paramVal;
+            } else if (paramName === 'title' && title === undefined) {
+                title = paramVal;
+            } else if (paramName === 'title*' && titleStar === undefined) {
+                const decoded = decodeExtValue(paramVal);
+                if (decoded !== null) {
+                    titleStar = decoded;
+                }
+            } else if (paramName === 'anchor' && anchor === undefined) {
+                anchor = paramVal;
+            }
+
+            skipOWS();
+            if (i < len && header[i] !== ';' && header[i] !== ',') {
+                malformed = true;
+                break;
+            }
+        }
+
+        if (malformed) {
+            break;
+        }
+
+        if (relRaw) {
+            const resolvedTitle = titleStar ?? title ?? '';
+            for (const token of relRaw.trim().split(/\s+/)) {
+                if (!token) {
+                    continue;
+                }
+                const rel = token.includes(':') ? token : token.toLowerCase();
+                /** @type {ParsedLink} */
+                const entry = anchor !== undefined
+                    ? { href, rel, title: resolvedTitle, anchor }
+                    : { href, rel, title: resolvedTitle };
+                links.push(entry);
+            }
+        }
+
+    }
+
+    return links;
+}
+
+/**
+ * Finds the highest-priority recovery link from a Response's RFC 8288 Link header,
+ * matching only relations in allowedRels (ordered by preference) and ignoring anchor-scoped links.
+ * @param {Response | null | undefined} response
+ * @param {readonly string[]} allowedRels
+ * @returns {ParsedLink | null}
+ */
+function findRecoveryLink(response, allowedRels) {
+    const header = response?.headers.get('Link');
+    if (!header || allowedRels.length === 0) {
+        return null;
+    }
+    const links = parseLinkHeader(header);
+    for (const rel of allowedRels) {
+        for (const link of links) {
+            if (!link.anchor && link.rel === rel) {
+                return link;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * @param {ParsedLink} link
+ * @returns {HTMLAnchorElement}
+ */
+function createLinkAnchor(link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    if (link.rel) {
+        a.rel = link.rel;
+    }
+    a.textContent = link.title;
+    return a;
+}
+
 
 /**
  * Updates the html head based on a new head.
@@ -1234,6 +1498,10 @@ function updateHead(newHead) {
     let newTitleElement = null;
     if ((newTitleElement = newHead.querySelector('title')) instanceof HTMLTitleElement) {
         document.title = newTitleElement.textContent;
+        const currTitleElement = document.querySelector('title');
+        if (currTitleElement && newTitleElement.dataset.errorPrefix) {
+            currTitleElement.dataset.errorPrefix = newTitleElement.dataset.errorPrefix;
+        }
     }
     // update meta-elements
     /**
@@ -1289,10 +1557,13 @@ function updateHead(newHead) {
 
 //(by default focus srolls)
 function scrollAndFocus() {
-    const focusTarget = document.getElementById('error-summary')
-        || document.querySelector("[autofocus]")
-        || document.querySelector("h1")
-        || document.querySelector("main");
+    const autofocusTarget = Array.from(document.querySelectorAll('[autofocus]'))
+        .find((el) => !el.closest('dialog:not([open])'));
+    const focusTarget = document.querySelector('#error-summary:not([hidden])')
+        || document.querySelector('.banner:not([hidden])')
+        || autofocusTarget
+        || document.querySelector('h1')
+        || document.querySelector('main');
 
     if (focusTarget instanceof HTMLElement) {
         if (!focusTarget.hasAttribute("tabindex")) {
@@ -1607,7 +1878,7 @@ function scrollAndFocus() {
     customElements.define('text-status', TextsStatus);
 }
 
-//--custom element suggestions-enhance
+//-- custom element suggestions-enhance
 {
     class SuggestionsEnhance extends HTMLElement {
         /** @type {HTMLFormElement|null} */
@@ -1696,7 +1967,7 @@ function scrollAndFocus() {
             const params = new URLSearchParams();
             const formData = new FormData(this.#form);
             for (const [k, v] of formData.entries()) {
-                if (typeof v === 'string' && v !== '' && !(k === 'textID' && v === '0') && !(k === 'limit' && v === '5')) {
+                if (typeof v === 'string' && v !== '' && !(k === 'limit' && v === '5')) {
                     params.set(k, v);
                 }
             }
@@ -1732,6 +2003,22 @@ function scrollAndFocus() {
 
                 this.#buttonBar.replaceChildren(...buttons);
                 this.#fieldset.hidden = buttons.length === 0;
+
+                const errorSummary = document.getElementById('error-summary');
+                if (errorSummary instanceof HTMLElement) {
+                    errorSummary.hidden = true;
+                }
+                clearTitleErrorPrefix();
+                const errorBanner = document.querySelector('main > .banner[data-type="error"]');
+                if (errorBanner instanceof HTMLElement) {
+                    errorBanner.hidden = true;
+                }
+                if (buttons.length > 0) {
+                    const banner = document.querySelector('main > .banner');
+                    if (banner instanceof HTMLElement) {
+                        banner.hidden = true;
+                    }
+                }
             } catch (err) {
                 if (err instanceof DOMException && err.name === 'AbortError') return;
             }
@@ -1740,3 +2027,73 @@ function scrollAndFocus() {
     customElements.define('suggestions-enhance', SuggestionsEnhance);
 }
 
+
+//-- custom element to dialog enhanceable anchor
+{
+    class DialogLink extends HTMLElement {
+        /** @type {boolean} */
+        #init = false;
+        /** @type {AbortController | null} */
+        #abortController = null;
+        /** @type {HTMLAnchorElement | null} */
+        #anchor = null;
+        /** @type {HTMLButtonElement | null} */
+        #button = null;
+
+        connectedCallback() {
+            if (this.#init) {
+                return;
+            }
+
+            const anchor = this.querySelector(':scope > a');
+            const dialog = this.querySelector(':scope > dialog');
+
+            if (!(anchor instanceof HTMLAnchorElement) || !(dialog instanceof HTMLDialogElement)) {
+                return;
+            }
+
+            this.#init = true;
+            this.#anchor = anchor;
+            this.#abortController = new AbortController();
+            const { signal } = this.#abortController;
+
+            const button = document.createElement('button');
+            button.type = 'button';
+
+            for (const attr of anchor.attributes) {
+                if (
+                    attr.name === 'class' ||
+                    attr.name === 'title' ||
+                    attr.name.startsWith('data-') ||
+                    attr.name.startsWith('aria-')
+                ) {
+                    button.setAttribute(attr.name, attr.value);
+                }
+            }
+
+            button.append(...Array.from(anchor.childNodes, (node) => node.cloneNode(true)));
+            button.addEventListener('click', () => {
+                if (!dialog.open) {
+                    dialog.showModal();
+                }
+            }, { signal });
+
+            anchor.hidden = true;
+            anchor.after(button);
+            this.#button = button;
+        }
+
+        disconnectedCallback() {
+            this.#abortController?.abort();
+            this.#abortController = null;
+            this.#button?.remove();
+            this.#button = null;
+            if (this.#anchor) {
+                this.#anchor.hidden = false;
+                this.#anchor = null;
+            }
+            this.#init = false;
+        }
+    }
+    customElements.define('dialog-link', DialogLink);
+}

@@ -10,74 +10,9 @@ import (
 	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
 	_ "embed"
-	"errors"
-	"time"
 
 	"golang.org/x/text/language"
 )
-
-func Meta() (meta.Meta, error) {
-	T := i18n.T
-
-	var errs []error
-	out := make(meta.Meta)
-	add := func(mp *meta.Path, err error) {
-		if err != nil {
-			errs = append(errs, err)
-			return
-		}
-		out[mp.Pattern()] = mp
-	}
-
-	add(
-		meta.NewMetaPath(
-			routes.DocsPath,
-			nil,
-			T(i18n.NavigationDocumentation),
-			T(i18n.DocsServiceDocDescription),
-			meta.Get{
-				Responses: meta.Responses{
-					{Type: mediatypes.HTML},
-					{Type: mediatypes.LinksetJSON},
-					{Type: mediatypes.Linkset},
-				},
-				CacheControl: meta.CachePublic(time.Hour, 24*time.Hour),
-			},
-			meta.Links{
-				meta.NewMetaLink(
-					weblinking.Up,
-					routes.RootPath,
-					T(i18n.DocsDocHomeDescription),
-				),
-			},
-			meta.MetaPathConfig{},
-		),
-	)
-	add(
-		meta.NewMetaPath(
-			routes.DocsSpecsPath,
-			nil,
-			T(i18n.NavigationDocsSpecs),
-			T(i18n.DocsServiceDescDescription),
-			meta.Get{
-				Responses: meta.Responses{
-					{Type: mediatypes.OpenAPIJSON},
-				},
-				CacheControl: meta.CachePublic(time.Hour, 24*time.Hour),
-			},
-			meta.Links{
-				meta.NewMetaLink(
-					weblinking.Up,
-					routes.DocsPath,
-					T(i18n.DocsServiceDocDescription),
-				),
-			},
-			meta.MetaPathConfig{},
-		),
-	)
-
-	return out, errors.Join(errs...)
-}
 
 var (
 	//go:embed collection.html
@@ -112,16 +47,14 @@ func NewHandler(baseTemplates *ui.BaseTemplates, meta meta.Meta) (*docsHandler, 
 	if err := baseTemplates.WithMarkdown(docsMD); err != nil {
 		return nil, err
 	}
-	if err := handler.initSchemas(baseTemplates); err != nil {
+	schemas, err := handler.initSchemas()
+	if err != nil {
 		return nil, err
 	}
-	if err := handler.initSpecs(); err != nil {
+	if err := handler.initSpecs(schemas); err != nil {
 		return nil, err
 	}
 	if err := handler.initLinkRels(baseTemplates); err != nil {
-		return nil, err
-	}
-	if err := handler.initProblems(); err != nil {
 		return nil, err
 	}
 	if err := handler.initResources(baseTemplates); err != nil {
@@ -147,15 +80,13 @@ func (h *docsHandler) initRoot(baseTemplates *ui.BaseTemplates) (err error) {
 
 		var items weblinking.Links
 		for _, pat := range patterns {
-			mp := h.meta[pat]
-			if mp == nil || mp.DocPath.IsZero() {
-				continue
-			}
+			mp := h.meta.MustResource(pat)
 			items = append(items, weblinking.New(weblinking.Item, mp.DocPath.URL()).WithTitle(mp.Title(langTag)))
 		}
+		if specsPath := h.meta.SpecsPath(); !specsPath.IsZero() {
+			items = append(items, weblinking.New(weblinking.Item, specsPath.URL()).WithTitle(T(i18n.NavigationDocsSpecs)).WithType(mediatypes.OpenAPIJSON))
+		}
 		items = append(items,
-			weblinking.New(weblinking.Item, routes.DocsSpecsPath.URL()).WithTitle(T(i18n.NavigationDocsSpecs)).WithType(mediatypes.OpenAPIJSON),
-			weblinking.New(weblinking.Item, routes.DocsSchemasPath.URL()).WithTitle(T(i18n.NavigationDocsSchemas)),
 			weblinking.New(weblinking.Item, LinkRelsPath.URL()).WithTitle(T(i18n.NavigationDocsRels)),
 		)
 		links[langTag] = items

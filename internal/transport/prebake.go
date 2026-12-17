@@ -1,6 +1,8 @@
 package transport
 
 import (
+	"customcomplete/internal/cache"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
@@ -17,7 +19,7 @@ import (
 func NewPrebakedContent(b []byte, typ mediatypes.Type) PrebakedContent {
 	return PrebakedContent{
 		body:          b,
-		etag:          GetEtagStrongBytes(b),
+		etag:          conditional.GetEtagStrongBytes(b),
 		contentLength: len(b),
 		contentType:   typ,
 	}
@@ -25,15 +27,15 @@ func NewPrebakedContent(b []byte, typ mediatypes.Type) PrebakedContent {
 
 type PrebakedContent struct {
 	body          []byte
-	etag          ETagStrong
+	etag          conditional.ETagStrong
 	contentLength int
 	contentType   mediatypes.Type
 }
 
 func (content PrebakedContent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("ETag", string(content.etag))
-	if EtagMatchStrong(r.Header.Values("If-None-Match"), content.etag) {
-		w.WriteHeader(http.StatusNotModified)
+	w.Header().Set("ETag", conditional.ETag(content.etag))
+	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), content.etag) {
+		WriteNoBody(w, http.StatusNotModified)
 		return
 	}
 	Write(r.Context(), w, content.body, content.contentType, http.StatusOK)
@@ -85,6 +87,19 @@ func (path PrebakedCachePath) GetSize(typ mediatypes.Type, langTag language.Tag)
 	return content.contentLength, true
 }
 
+var (
+	prebakedCORSPreflight = http.Header{
+		"Access-Control-Allow-Origin":  {"*"},
+		"Access-Control-Allow-Methods": {"GET, HEAD, OPTIONS"},
+		"Access-Control-Allow-Headers": {"*"},
+		"Access-Control-Max-Age":       {"600"},
+	}
+	prebakedCORSActual = http.Header{
+		"Access-Control-Allow-Origin":   {"*"},
+		"Access-Control-Expose-Headers": {"Allow, ETag, Link, Vary"},
+	}
+)
+
 func (path PrebakedCachePath) RegisterOn(mux *Mux, pattern string) {
 	if pattern == "" {
 		pattern = path.path.String()
@@ -92,8 +107,8 @@ func (path PrebakedCachePath) RegisterOn(mux *Mux, pattern string) {
 	if pattern == "/" {
 		pattern = "/{$}"
 	}
-	mux.handle(pattern, http.MethodGet, NoBody(path.get))
-	mux.handle(pattern, http.MethodOptions, NoBody(path.options))
+	mux.handleWithCORS(pattern, http.MethodGet, NoBody(path.get), prebakedCORSPreflight, prebakedCORSActual)
+	mux.handleWithCORS(pattern, http.MethodOptions, NoBody(path.options), prebakedCORSPreflight, prebakedCORSActual)
 }
 
 func (path PrebakedCachePath) options(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +120,7 @@ func (path PrebakedCachePath) options(w http.ResponseWriter, r *http.Request) {
 		weblinking.AllAlternates(path.path.URL(), i18n.SupportedLanguages, path.supportedTypes()...)...,
 	).String())
 
-	WriteNoBody(r.Context(), w, http.StatusNoContent)
+	WriteNoBody(w, http.StatusNoContent)
 }
 
 func (path PrebakedCachePath) get(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +134,7 @@ func (path PrebakedCachePath) get(w http.ResponseWriter, r *http.Request) {
 		InternalError(w, r, fmt.Errorf("No content for type %s lang %s", responseType.String(), langTag.String()), path.escape[langTag])
 		return
 	}
-	SetCachePublic(w.Header(), time.Hour, time.Hour*24)
+	w.Header().Set("Cache-Control", cache.Public(time.Hour, time.Hour*24).String())
 	w.Header().Set("Link", append(
 		slices.Clone(path.links[langTag]),
 		weblinking.Alternates(path.path.URL(), langTag, responseType, i18n.SupportedLanguages, path.supportedTypes()...)...,

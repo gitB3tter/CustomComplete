@@ -1,15 +1,16 @@
+{{define "heading"}}
+<header>
+    <h1 id="page-heading">
+        <span>
+            {{T "ApplicationName"}}
+        </span>
+    </h1>
+    <p>
+        {{T "HomeSubtitle"}}
+    </p>
+</header>
+{{end}}
 {{define "body"}}
-<main>
-    <header>
-        <h1>
-            <span>
-                {{T "ApplicationName"}}
-            </span>
-        </h1>
-        <p>
-            {{T "HomeSubtitle"}}
-        </p>
-    </header>
     <nav aria-labelledby="home-nav-heading">
         <h2 id="home-nav-heading">
             {{T "HomeNavHeading"}}
@@ -47,5 +48,4 @@
             </li>
         </ul>
     </nav>
-</main>
 {{end}}

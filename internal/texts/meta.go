@@ -1,8 +1,8 @@
 package texts
 
 import (
+	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/constraints"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
@@ -17,7 +17,7 @@ import (
 	"golang.org/x/text/language"
 )
 
-func Meta() (meta.Meta, error) {
+func Meta() (meta.Resources, error) {
 
 	collectionDocPath := routes.DocsPath.Join("texts")
 
@@ -28,8 +28,8 @@ func Meta() (meta.Meta, error) {
 	T := i18n.T
 
 	var errs []error
-	out := make(meta.Meta)
-	add := func(mp *meta.Path, err error) {
+	out := make(meta.Resources)
+	add := func(mp *meta.Resource, err error) {
 		if err != nil {
 			errs = append(errs, err)
 			return
@@ -38,18 +38,18 @@ func Meta() (meta.Meta, error) {
 	}
 
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			CollectionPath,
 			nil,
 			T(i18n.NavigationTextsCollection),
 			T(i18n.TextsCollectionMetaDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML, ConsumesCookie: true},
+					{Type: mediatypes.HTML},
 					{Type: mediatypes.LinksetJSON},
 					{Type: mediatypes.Linkset},
 				},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
 			},
 			meta.Links{
 				meta.NewMetaLink(
@@ -68,9 +68,9 @@ func Meta() (meta.Meta, error) {
 					T(i18n.DocsDocTextsCollectionRelItem),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath,
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath:         collectionDocPath,
+				ModifiedSuccess: T(i18n.TextsCreateFlashSuccess),
 				Post: &meta.Post{
 					Requests: map[mediatypes.Type]schema.RootFunc{
 						mediatypes.MultipartForm: createSchema,
@@ -87,52 +87,48 @@ func Meta() (meta.Meta, error) {
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			CreateFormPath,
 			nil,
 			T(i18n.NavigationTextsCreateForm),
 			T(i18n.TextsCreateFormMetaDescription),
 			meta.Get{
 				Responses:    meta.Responses{{Type: mediatypes.HTML}},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
+				QueryParams: []meta.QueryParam{
+					{
+						Name:        "text",
+						Schema:      schema.New(schema.String),
+						Description: T(i18n.DocsQueryTextsCreateFormText),
+					},
+				},
 			},
 			meta.Links{
-				meta.NewMetaLink(
-					weblinking.Up,
-					CollectionPath,
-					T(i18n.DocsDocTextsCreateFormRelCollection),
-				),
 				meta.NewMetaLink(
 					weblinking.Collection,
 					CollectionPath,
 					T(i18n.DocsDocTextsCreateFormRelCollection),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("create-form"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath: collectionDocPath.Join("create-form"),
 			},
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			ItemPathPattern,
 			itemPathParams,
 			T(i18n.NavigationTextsItem),
 			T(i18n.TextsItemDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML, ConsumesCookie: true},
-					{Type: mediatypes.JSON, Schema: ItemSchema},
+					{Type: mediatypes.HTML},
+					{Type: mediatypes.JSON, Schema: ItemSchema, EtagStrong: true},
 				},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
 			},
 			meta.Links{
-				meta.NewMetaLink(
-					weblinking.Up,
-					CollectionPath,
-					T(i18n.DocsDocTextsItemRelCollection),
-				),
 				meta.NewMetaLink(
 					weblinking.Collection,
 					CollectionPath,
@@ -163,10 +159,15 @@ func Meta() (meta.Meta, error) {
 					DeleteFormPathPattern,
 					T(i18n.DocsDocTextsItemRelDeleteForm),
 				),
+				meta.NewMetaLink(
+					weblinking.Search,
+					routes.SuggestionsPath,
+					T(i18n.DocsDocTextsItemRelSearch),
+				).WithSelfAsQuery("source").Conditional(),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("item"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath:         collectionDocPath.Join("item"),
+				ModifiedSuccess: T(i18n.TextsUpdateFlashSuccess),
 				Post: &meta.Post{
 					Requests: map[mediatypes.Type]schema.RootFunc{
 						mediatypes.MultipartForm: updateSchema,
@@ -176,7 +177,8 @@ func Meta() (meta.Meta, error) {
 						meta.ReturnMinimal,
 						meta.ReturnRepresentation,
 					},
-					SuccessStatus: http.StatusOK,
+					SuccessStatus:        http.StatusOK,
+					PreconditionRequired: true,
 				},
 				Patch: &meta.Patch{
 					ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
@@ -187,23 +189,26 @@ func Meta() (meta.Meta, error) {
 						meta.HandlingLenient,
 						meta.HandlingStrict,
 					},
+					PreconditionRequired: true,
 				},
 				Delete: &meta.Delete{
-					Fallback: DeleteFormPathPattern,
-					Redirect: CollectionPath,
+					Fallback:             DeleteFormPathPattern,
+					Redirect:             CollectionPath,
+					PreconditionRequired: true,
+					Success:              T(i18n.TextsDeleteSuccess),
 				},
 			},
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			EditFormPathPattern,
 			itemPathParams,
 			T(i18n.NavigationDocsTextsEditForm),
 			T(i18n.TextsEditFormDescription),
 			meta.Get{
 				Responses:    meta.Responses{{Type: mediatypes.HTML}},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
 			},
 			meta.Links{
 				meta.NewMetaLink(
@@ -217,21 +222,20 @@ func Meta() (meta.Meta, error) {
 					T(i18n.DocsDocTextsEditFormRelItem),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("edit-form"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath: collectionDocPath.Join("edit-form"),
 			},
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			DeleteFormPathPattern,
 			itemPathParams,
 			T(i18n.NavigationDocsTextsDeleteForm),
 			T(i18n.TextsDeleteFormDescription),
 			meta.Get{
 				Responses:    meta.Responses{{Type: mediatypes.HTML}},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
 			},
 			meta.Links{
 				meta.NewMetaLink(
@@ -245,22 +249,23 @@ func Meta() (meta.Meta, error) {
 					T(i18n.DocsDocTextsDeleteFormRelItem),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("delete-form"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath:         collectionDocPath.Join("delete-form"),
+				ModifiedSuccess: T(i18n.TextsDeleteSuccess),
 				Post: &meta.Post{
 					Requests: map[mediatypes.Type]schema.RootFunc{
 						mediatypes.URLEncoded: nil,
 					},
-					MaxContentSize: 256,
-					SuccessStatus:  http.StatusNoContent,
-					Resource:       ItemPathPattern,
+					MaxContentSize:       256,
+					SuccessStatus:        http.StatusNoContent,
+					Resource:             ItemPathPattern,
+					PreconditionRequired: true,
 				},
 			},
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			FilePathPattern,
 			itemPathParams,
 			T(i18n.TextsFieldFile),
@@ -272,9 +277,17 @@ func Meta() (meta.Meta, error) {
 						Schema: func(langTag language.Tag) schema.Root {
 							return schema.NewRootFrom(FileSchemaPath, fileSchema(langTag))
 						},
+						EtagStrong: true,
 					},
 				},
-				CacheControl: meta.CacheNoCache,
+				CacheControl: cache.NoCache,
+				QueryParams: []meta.QueryParam{
+					{
+						Name:        "download",
+						Schema:      schema.New(schema.String),
+						Description: T(i18n.DocsQueryTextsFileDownload),
+					},
+				},
 			},
 			meta.Links{
 				meta.NewMetaLink(
@@ -283,28 +296,28 @@ func Meta() (meta.Meta, error) {
 					T(i18n.DocsDocTextsEnclosureRelItem),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("file"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath:         collectionDocPath.Join("file"),
+				ModifiedSuccess: T(i18n.TextsUpdateFlashSuccess),
 				Put: &meta.Put{
-					MaxContentSize: constraints.MaxFileSize, // or + small buffer
+					PreconditionRequired: true,
 				},
 			},
 		),
 	)
 	add(
-		meta.NewMetaPath(
+		meta.NewResource(
 			StatusPathPattern,
 			itemPathParams,
 			T(i18n.NavigationTextsStatus),
 			T(i18n.TextsStatusDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.TextEventStream, CacheControl: meta.CacheNoCache},
+					{Type: mediatypes.TextEventStream, CacheControl: cache.NoCache},
 					{Type: mediatypes.HTML},
 					{Type: mediatypes.JSON, Schema: StatusSchema},
 				},
-				CacheControl: meta.CacheNoStore,
+				CacheControl: cache.NoStore,
 			},
 			meta.Links{
 				meta.NewMetaLink(
@@ -318,9 +331,8 @@ func Meta() (meta.Meta, error) {
 					T(i18n.DocsDocTextsStatusRelItem),
 				),
 			},
-			meta.MetaPathConfig{
-				DocPath:  collectionDocPath.Join("status"),
-				SpecPath: routes.DocsSpecsPath,
+			meta.ResourceConfig{
+				DocPath: collectionDocPath.Join("status"),
 			},
 		),
 	)

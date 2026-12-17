@@ -48,7 +48,9 @@ const (
 	//codes
 	//field-level (json-schema/openapi-inspired/adjacent)
 	CodeRequired             Code = "required"
+	CodeNotBlank             Code = "notBlank"
 	CodeMinimum              Code = "minimum"
+	CodeMaximum              Code = "maximum"
 	CodeMinBytes             Code = "minBytes"
 	CodeMaxBytes             Code = "maxBytes"
 	CodeMinCodePoints        Code = "minCodePoints"
@@ -74,11 +76,7 @@ const (
 	Actual       param = "actual"
 	ParamPattern param = "pattern"
 	Canonical    param = "canonical"
-	Rule         param = "rule"
 	Encoding     param = "encoding"
-
-	//rules
-	NotBlank = "not-blank"
 )
 
 // type of error

@@ -2,11 +2,11 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"net/http"
 )
@@ -17,25 +17,20 @@ var (
 )
 
 func (h *handler) file(w http.ResponseWriter, r *http.Request) {
-	langTag := i18n.LangTagFromContext(r.Context())
-	metaGet := h.meta.MustGet(FilePathPattern, langTag)
-	escapeParent := metaGet.Escape()
-
-	responseType, proceed := transport.NegotiateOr406(w, r, escapeParent, metaGet.ResponseTypes())
+	langTag, responseType, escapeParent, proceed := transport.NegotiateMeta(w, r, h.meta, FilePathPattern)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithResponseType(responseType)
 
 	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithParams(itemParams(docID))
-	itemEscape := metaGet.Escape().WithTitle(string(doc.Name))
+	res := h.meta.Must(FilePathPattern, langTag, itemParams(docID))
+	itemEscape := res.Escape().WithTitle(string(doc.Name))
 
-	etagStrong := transport.GetEtagStrongLiteral(string(doc.Hash))
-	notModified := transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagStrong)
+	etagStrong := conditional.GetEtagStrongLiteral(string(doc.Hash))
+	notModified := conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagStrong)
 
 	var contents catalog.SourceContents
 	var err error
@@ -56,17 +51,15 @@ func (h *handler) file(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	transport.SetHeaders(w.Header(), metaGet.Headers())
-	w.Header().Set("ETag", string(etagStrong))
-	w.Header().Set("Link", metaGet.Links(map[httpath.Pattern][]meta.LinkExpand{
-		ItemPathPattern: {{Title: string(doc.Name)}},
-	}).String())
+	transport.SetHeaders(w.Header(), res.GetHeaders(responseType))
+	w.Header().Set("ETag", conditional.ETag(etagStrong))
+	w.Header().Set("Link", res.Links(responseType, itemExpand(doc)).String())
 	if notModified {
-		w.WriteHeader(http.StatusNotModified)
+		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
 
-	if r.URL.Query().Has("download") {
+	if res.HasQueryParam(r.URL.Query(), "download") {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+string(doc.Filename)+`.txt"`)
 	} else {
 		w.Header().Set("Content-Disposition", `inline; filename="`+string(doc.Filename)+`.txt"`)
@@ -76,14 +69,14 @@ func (h *handler) file(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) fileOptions(w http.ResponseWriter, r *http.Request) {
-	metaOptions := h.meta.MustOptions(FilePathPattern, i18n.LangTagFromContext(r.Context()))
-	docID, _, proceed := h.getDocOrRespond(w, r, metaOptions.Escape())
+	langTag := i18n.LangTagFromContext(r.Context())
+	docID, doc, proceed := h.getDocOrRespond(w, r, h.meta.Escape(FilePathPattern, langTag))
 	if !proceed {
 		return
 	}
-	metaOptions = metaOptions.WithParams(itemParams(docID))
+	res := h.meta.Must(FilePathPattern, langTag, itemParams(docID))
 
-	transport.SetHeaders(w.Header(), metaOptions.Headers())
-	w.Header().Set("Link", metaOptions.Links().String())
-	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+	transport.SetHeaders(w.Header(), res.OptionsHeaders())
+	w.Header().Set("Link", res.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	transport.WriteNoBody(w, http.StatusNoContent)
 }

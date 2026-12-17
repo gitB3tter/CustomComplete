@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"customcomplete/internal/admin"
+	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/docs"
 	"customcomplete/internal/home"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
+	"customcomplete/internal/routes"
 	"customcomplete/internal/store"
 	"customcomplete/internal/suggestions"
 	"customcomplete/internal/textprocessing"
@@ -123,11 +125,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	metaDocs, err := docs.Meta()
-	if err != nil {
-		log.Fatal(err)
-	}
-	meta, err := meta.MergeMeta(metaHome, metaTexts, metaSuggestions, metaDocs)
+	meta, err := meta.MergeMeta(
+		meta.Config{RootPath: routes.RootPath, SpecsPath: routes.DocsSpecsPath},
+		metaHome,
+		metaTexts,
+		metaSuggestions,
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -174,26 +177,26 @@ func main() {
 
 	rootMux.HandleFunc("GET /favicon-light.ico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/x-icon")
-		transport.SetCachePublic(w.Header(), time.Hour, time.Hour*24)
+		w.Header().Set("Cache-Control", cache.Public(time.Hour, time.Hour*24).String())
 		w.Write(faviconLight)
 	})
 
 	rootMux.HandleFunc("GET /favicon-dark.ico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/x-icon")
-		transport.SetCachePublic(w.Header(), time.Hour, time.Hour*24)
+		w.Header().Set("Cache-Control", cache.Public(time.Hour, time.Hour*24).String())
 		w.Write(faviconDark)
 	})
 
 	// Fallback / standard route
 	rootMux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/x-icon")
-		transport.SetCachePublic(w.Header(), time.Hour, time.Hour*24)
+		w.Header().Set("Cache-Control", cache.Public(time.Hour, time.Hour*24).String())
 		w.Write(faviconLight)
 	})
 
 	rootMux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
-		transport.SetCachePublic(w.Header(), time.Hour, time.Hour*24)
+		w.Header().Set("Cache-Control", cache.Public(time.Hour, time.Hour*24).String())
 		w.Write(robotsTxt)
 	})
 
@@ -238,7 +241,7 @@ func main() {
 func withCacheControlAssets(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// cache for 1 day (86400s), stale-while-revalidate for 1 week (604800s)
-		w.Header().Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+		w.Header().Set("Cache-Control", cache.Public(86400, 604800).String())
 
 		next.ServeHTTP(w, r)
 	})

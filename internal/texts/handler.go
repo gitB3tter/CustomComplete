@@ -3,17 +3,12 @@ package texts
 import (
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/httpath"
-	"customcomplete/internal/i18n"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
 	_ "embed"
-	"fmt"
 	"html/template"
-	"log/slog"
 	"net/http"
-	"net/url"
-	"slices"
 	"time"
 
 	"golang.org/x/text/language"
@@ -47,36 +42,36 @@ type handler struct {
 }
 
 func (h *handler) Register(mux *transport.Mux) {
-	collection := h.meta.MustPath(CollectionPath)
+	collection := h.meta.MustResource(CollectionPath)
 	mux.HandleOptions(collection, h.collectionOptions)
 	mux.HandleGet(collection, h.collection)
 	mux.HandlePost(collection, h.create)
 
-	createForm := h.meta.MustPath(CreateFormPath)
+	createForm := h.meta.MustResource(CreateFormPath)
 	mux.HandleOptions(createForm, h.createFormOptions)
 	mux.HandleGet(createForm, h.createForm)
 
-	item := h.meta.MustPath(ItemPathPattern)
+	item := h.meta.MustResource(ItemPathPattern)
 	mux.HandleOptions(item, h.itemOptions)
 	mux.HandleGet(item, h.item)
 	mux.HandlePost(item, h.update)
 	mux.HandlePatch(item, h.patch)
 	mux.HandleDelete(item, h.delete)
 
-	editForm := h.meta.MustPath(EditFormPathPattern)
+	editForm := h.meta.MustResource(EditFormPathPattern)
 	mux.HandleOptions(editForm, h.editFormOptions)
 	mux.HandleGet(editForm, h.editForm)
 
-	deleteForm := h.meta.MustPath(DeleteFormPathPattern)
+	deleteForm := h.meta.MustResource(DeleteFormPathPattern)
 	mux.HandleOptions(deleteForm, h.deleteFormOptions)
 	mux.HandleGet(deleteForm, h.deleteForm)
 	mux.HandlePost(deleteForm, h.delete)
 
-	status := h.meta.MustPath(StatusPathPattern)
+	status := h.meta.MustResource(StatusPathPattern)
 	mux.HandleOptions(status, h.statusOptions)
 	mux.HandleGet(status, h.status)
 
-	file := h.meta.MustPath(FilePathPattern)
+	file := h.meta.MustResource(FilePathPattern)
 	mux.HandleOptions(file, h.fileOptions)
 	mux.HandleGet(file, h.file)
 	mux.HandlePut(file, h.replaceFile)
@@ -114,33 +109,38 @@ func NewHandler(service *catalog.Service, baseTemplates *ui.BaseTemplates, meta 
 	return h, nil
 }
 
-func consumeFlash(w http.ResponseWriter, r *http.Request, path httpath.Path, names ...flashName) (flash string) {
-	T := i18n.TranslateFuncFromContext(r.Context())
-	for _, cookie := range r.Cookies() {
-		if slices.ContainsFunc(names, func(n flashName) bool { return string(n) == cookie.Name }) {
-			switch cookie.Name {
-			case string(flashCreated):
-				flash = T(i18n.TextsCreateFlashSuccess)
-			case string(flashUpdated):
-				flash = T(i18n.TextsUpdateFlashSuccess)
-			case string(flashDeleted):
-				name, err := url.QueryUnescape(cookie.Value)
-				if err != nil {
-					slog.WarnContext(r.Context(), fmt.Sprintf("Cookie Value %s of cookie %s not unescapeable", cookie.Value, cookie.Name))
-					name = ""
-				}
-				flash = T(i18n.TextsDeleteFlashSuccess, name)
-			case string(flashDeletePreconditionFailed):
-				flash = T(i18n.TextsDeletePrecondition)
-			case string(flashDeleteNoPrecondition):
-				flash = T(i18n.TextsDeleteNoPrecondition)
+func setFlash(w http.ResponseWriter, path httpath.Path, name flashName) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     string(name),
+		Path:     path.String(),
+		MaxAge:   60,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// consumeFlash clears every cookie matching names on path and returns the first
+// match according to the caller's priority order in names.
+func consumeFlash(w http.ResponseWriter, r *http.Request, path httpath.Path, names ...flashName) (flashName, bool) {
+
+	var matched flashName
+	if r.Method == http.MethodGet {
+		for _, name := range names {
+			if _, err := r.Cookie(string(name)); err != nil {
+				continue
 			}
-			cookie.Path = path.String()
-			cookie.MaxAge = -1
-			cookie.Expires = time.Unix(0, 0)
-			http.SetCookie(w, cookie)
-			return
+			http.SetCookie(w, &http.Cookie{
+				Name:     string(name),
+				Path:     path.String(),
+				MaxAge:   -1,
+				Expires:  time.Unix(0, 0),
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+			})
+			if matched == "" {
+				matched = name
+			}
 		}
 	}
-	return
+	return matched, matched != ""
 }

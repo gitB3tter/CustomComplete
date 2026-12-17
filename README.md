@@ -57,7 +57,7 @@ Host: localhost:8080
 ```http
 HTTP/1.1 200 OK
 Allow: GET, HEAD, OPTIONS
-Link: </docs/home>; rel="describedby"; title="Documentation", </docs/specs>; rel="describedby"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification", </texts>; rel="collection"; title="Texts", </suggestions>; rel="search"; title="Suggestions", </docs>; rel="service-doc"; title="Documentation", </docs/specs>; rel="service-desc"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification"
+Link: </docs/home>; rel="describedby"; title="Documentation", </docs/specs>; rel="describedby"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification", </texts>; rel="related"; title="Texts", </suggestions>; rel="search"; title="Suggestions", </docs>; rel="service-doc"; title="Documentation", </docs/specs>; rel="service-desc"; type="application/vnd.oai.openapi+json"; title="OpenAPI Specification"
 ```
 </details>
 
@@ -289,7 +289,7 @@ Content-Type: application/vnd.oai.openapi+json
           "required": true,
           "content": {
             "multipart/form-data": {
-              "schema": { "$ref": "/docs/schemas/texts/create" }
+              "schema": { "$ref": "#/components/schemas/TextsCreate" }
             }
           }
         },
@@ -347,8 +347,8 @@ flowchart LR
 
 From the merged `meta.Meta` registry, as single source of truth, four things are derived:
 
-1. **Fail-fast startup verification:** `meta.MergeMeta` checks that every link target, target of unsafe requests, and DELETE fallback/redirect (for HTML) exist; `transport.Mux.Verify` verifies that registered routes match advertised capabilities and constraints, no unadvertised mutating routes exist, and every `DocPath`, `SpecPath`, and schema `$id` resolves to a `GET` handler.
-2. **Runtime HTTP & hypermedia:** `transport.Mux` wires `LimitBody`/`NoBody` middleware from metadata; handlers call typed per-method helpers (`MustGet`, `MustPost`, `MustPatch`, `MustPut`, `MustDelete`) to emit `Allow`, `Accept-Post`/`Accept-Patch`, `Vary`, `Cache-Control`, `Preference-Applied`, CORS `OPTIONS`, dynamic `Link` headers, RFC 8288 anchored breadcrumbs, and escape links in sequential, explicit control flow.
+1. **Fail-fast startup verification:** `meta.MergeMeta` checks that every link target, target of unsafe requests, and DELETE fallback/redirect (for HTML) exist; `transport.Mux.Verify` verifies that registered routes match advertised capabilities and constraints, no unadvertised mutating routes exist, and every `DocPath`, `/docs`, `/docs/specs`, and schema `$id` resolves to a `GET` handler.
+2. **Runtime HTTP & hypermedia:** `transport.Mux` wires `LimitBody`/`NoBody` middleware from metadata; handlers use `Meta.Must` (`meta.Instance`) to emit `Allow`, `Accept-Post`/`Accept-Patch`, `Vary`, `Cache-Control`, `Preference-Applied`, CORS `OPTIONS`, dynamic `Link` headers, RFC 8288 anchored breadcrumbs, and escape links in sequential, explicit control flow.
 3. **Machine-readable specs:** Localized OpenAPI 3.1 (`/docs/specs`) and JSON Schema 2020-12 (`/docs/schemas/*`), including RFC 7396 merge-patch schemas derived from resource schemas (`AsMergePatch()`).
 4. **Human- & agent-readable docs:** Prebaked, ETag-cached per-resource documentation negotiated in `text/html` and `text/markdown`.
 

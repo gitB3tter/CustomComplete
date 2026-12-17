@@ -57,7 +57,6 @@ var translationsDe = map[Key]string{
 	NavigationSuggestions:         "Vorschläge",
 	NavigationDocumentation:       "Dokumentation",
 	NavigationDocsSchemas:         "Schema",
-	NavigationDocsProblems:        "Problemtypen",
 	NavigationDocsProblemsGeneric: "Allgemein",
 	NavigationDocsProblemsErrors:  "Fehler",
 	NavigationDocsProblemsError:   "Fehler",
@@ -76,8 +75,12 @@ var translationsDe = map[Key]string{
 	HTTPRedirectAnchorLabel:     "Weiter zur nächsten Seite",
 
 	//OpenAPI-Beschreibungen
-	HTTPNotModified: "Diese Ressource wurde nicht verändert",
-	HTTPVary:        "Anfrage-Header, die den Antwortinhalt beeinflussen",
+	HTTPNotModified:          "Diese Ressource wurde nicht verändert",
+	HTTPNoContentEventStream: "Keine weiteren Ereignisse (Event-Stream beendet)",
+	HTTPETag:                 "Entity-Tag der Repräsentation",
+	HTTPETagStrong:           "Starkes Entity-Tag",
+	HTTPETagStrongFor:        "Entity-Tag (stark für %s)",
+	HTTPLink:                 "Verwandte Ressourcen und alternative Repräsentationen",
 
 	//400
 	HTTPErrorRequestBodyNotAllowed: "Diese Anfrage darf keinen Anfrage-Body enthalten",
@@ -90,10 +93,10 @@ var translationsDe = map[Key]string{
 	HTTPErrorNotAcceptableDescription: "Diese Ressource ist in keinem der angefragten Formate verfügbar.",
 	HTTPErrorNotAcceptableAvailable:   "Verfügbare Formate: %s",
 	//412
-	HTTPErrorPrecondition:                  "Ihre Änderungen konnten nicht gespeichert werden",
 	HTTPErrorPreconditionFailedDescription: "Ihre Änderungen wurden nicht gespeichert. Das aktuelle ETag stimmt nicht mit dem übergebenen ETag überein.",
 	//413
-	HTTPErrorContentTooLargeDescription: "Die maximale Anfragegröße beträgt %s. Reduzieren Sie die gesendete Datenmenge und versuchen Sie es erneut.",
+	HTTPErrorContentTooLargeDescription: "Reduzieren Sie die gesendete Datenmenge und versuchen Sie es erneut.",
+	HTTPErrorContentTooLargeMaxSize:     "Die maximale Anfragegröße beträgt %s",
 	//415
 	HTTPErrorUnsupportedMediaType:                "Medientyp nicht unterstützt",
 	HTTPErrorUnsupportedMediaTypeDescription:     "Die Anfrage verwendet den Medientyp %s. Unterstützte Medientypen: %s",
@@ -161,6 +164,8 @@ var translationsDe = map[Key]string{
 
 	//Erstellen
 	TextsCreateFlashSuccess: "Der Text wurde erstellt",
+	TextsCreateError:        "Ihr Text wurde nicht erstellt. Versuchen Sie es erneut.",
+	TextsCreateRenderError:  "Ihr Text wurde erstellt, aber die Seite konnte nicht angezeigt werden.",
 
 	//Element
 	TextsItemDescription:         "Text für Autovervollständigung und Nächstes-Wort-Vorschläge",
@@ -194,13 +199,15 @@ var translationsDe = map[Key]string{
 	TextsEditFormChoiceFile:         "Neue Datei hochladen",
 	TextsEditFormError:              "Ihr Text wurde möglicherweise nicht aktualisiert. Versuchen Sie es erneut oder",
 	TextsEditFormErrorLabelLink:     "prüfen Sie den Text",
-	TextsEditFormPreconditionBefore: "Ihre Änderungen wurden nicht gespeichert. Der Text wurde nach dem Öffnen dieser Seite geändert. Prüfen Sie die",
+	TextsEditFormPrecondition:       "Ihre Änderungen wurden nicht gespeichert. Der Text wurde nach dem Öffnen dieser Seite geändert. Prüfen Sie vor dem Überschreiben die",
 	TextsEditFormPreconditionAnchor: "aktuelle Version",
-	TextsEditFormPreconditionAfter:  "bevor Sie ihn überschreiben.",
 	TextsEditFormActionOverwrite:    "Text überschreiben",
 
 	//Aktualisieren
 	TextsUpdateFlashSuccess:         "Der Text wurde aktualisiert",
+	TextsUpdateError:                "Ihr Text wurde nicht aktualisiert. Versuchen Sie es erneut.",
+	TextsUpdateRenderError:          "Ihr Text wurde aktualisiert, aber die Seite konnte nicht angezeigt werden.",
+	TextsUpdateNotFound:             "Ihre Änderungen wurden nicht gespeichert. Dieser Text existiert nicht mehr.",
 	TextsUpdatePreconditionRequired: "Ihre Änderungen wurden nicht gespeichert. Die Anfrage muss das aktuelle ETag im If-Match-Header mitsenden.",
 	TextsUpdatePreconditionFailed:   "Ihre Änderungen wurden nicht gespeichert. Das ETag des Texts und das ETag im If-Match-Header stimmen nicht überein.",
 
@@ -212,7 +219,7 @@ var translationsDe = map[Key]string{
 	TextsDeleteFormActionLabel:      "Text löschen",
 
 	//Löschen
-	TextsDeleteFlashSuccess:         `„%s" wurde gelöscht`,
+	TextsDeleteSuccess:              "Der Text wurde gelöscht",
 	TextsDeletePreconditionFailed:   "Der Text wurde nicht gelöscht. Rufen Sie den aktuellen Zustand ab und versuchen Sie es mit dem aktuellen ETag im If-Match-Header erneut.",
 	TextsDeletePreconditionRequired: "Der Text wurde nicht gelöscht. Die Anfrage muss das aktuelle ETag im If-Match-Header mitsenden.",
 	TextsDeletePrecondition:         "Der Text wurde nicht gelöscht, da er nach dem Öffnen der Seite geändert wurde. Prüfen Sie die aktuelle Version, bevor Sie es erneut versuchen.",
@@ -232,12 +239,15 @@ var translationsDe = map[Key]string{
 	SuggestionsError:                          "Vorschläge konnten nicht geladen werden",
 	SuggestionsFilterTextError:                "Filtern nach dem ausgewählten Text nicht möglich",
 	SuggestionsFilterTextNotFound:             "Der ausgewählte Text wurde nicht gefunden",
-	SuggestionsFilterTextWrongType:            "Muss eine ganze Zahl sein",
-	SuggestionsFilterTextMinimum:              "Muss mindestens %d sein (erhalten: %d)",
+	SuggestionsFilterSourceInvalid:            "Muss ein gültiger Pfad zu einer Text-Ressource sein",
 	SuggestionsFilterTextProcessingFailed:     "Die Verarbeitung des ausgewählten Texts ist fehlgeschlagen",
 	SuggestionsFilterTextProcessingIncomplete: "Die Verarbeitung des ausgewählten Texts ist noch nicht abgeschlossen",
 	SuggestionsBackToLast:                     "Zurück zu den letzten Vorschlägen",
 	SuggestionsNoTexts:                        "Fügen Sie zuerst einen Text hinzu, um Vorschläge zu erhalten",
+	SuggestionsLimitError:                     "Ungültiges Vorschlagslimit",
+	SuggestionsLimitWrongType:                 "Muss eine ganze Zahl sein",
+	SuggestionsLimitMinimum:                   "Muss mindestens %d sein (erhalten: %d)",
+	SuggestionsLimitMaximum:                   "Darf höchstens %d sein (erhalten: %d)",
 
 	//---
 	//Startseite
@@ -256,6 +266,7 @@ var translationsDe = map[Key]string{
 	DocsRelsDeleteFormMetaDescription: "Definiert den erweiterten Link-Relationstyp delete-form",
 
 	//Problemtypen
+	DocsProblemGenericDescription:           "Fehler ohne weitere Semantik über den HTTP-Statuscode hinaus, ergänzt um eine lokalisierte Detailmeldung für diesen Fall.",
 	DocsProblemValidationDescription:        "Die Anfrage hat die Validierung nicht bestanden. Details zu den einzelnen Feldern finden Sie unter errors.",
 	DocsProblemTitleDescription:             "Kurze Zusammenfassung des Problemtyps. Inhaltlich stets identisch, lediglich lokalisiert.",
 	DocsProblemsFieldErrorsTitle:            "Feld-Fehler",
@@ -268,12 +279,6 @@ var translationsDe = map[Key]string{
 	DocsProblemsFieldErrorParamsDescription: "Zusätzliche Parameter zur Spezifikation der Bedingung, etwa Grenzwerte oder erwartete Typen",
 	DocsProblemsFieldErrorReasonTitle:       "Grund",
 	DocsProblemsFieldErrorReasonDescription: "Menschenlesbare, lokalisierte Fehlermeldung",
-
-	//Spezifikationsbeispiele
-	DocsSpecsExampleTextName:     "Beispieltext",
-	DocsSpecsExampleTextFilename: "beispiel-dateiname",
-	DocsSpecsExampleLangTag:      "de",
-	DocsSpecsExampleOtherLangTag: "en",
 
 	//Einschränkungen
 	DocsConstraintsNotBlank:               "nicht leer",
@@ -289,6 +294,8 @@ var translationsDe = map[Key]string{
 	DocsConstraintsEncoding:               "Kodierung: %s",
 	DocsConstraintsSafeFilename:           "sicherer Dateiname",
 	DocsConstraintsSha256Hex:              "SHA-256-Hex",
+	DocsConstraintsFormat:                 "Format: %s",
+	DocsConstraintsDefault:                "Standard: %s",
 	DocsDocLinkrelsTitle:                  "Link-Relationen",
 	DocsDocLinkrelsCaption:                "Link-Relationen im Kontext von %s",
 	DocsDocLinkrelsHeadRelation:           "Relation",
@@ -323,12 +330,21 @@ var translationsDe = map[Key]string{
 	DocsDocTextsItemRelStatus:             "Verarbeitungsstatus und Live-Fortschritt dieses Texts",
 	DocsDocTextsItemRelEditForm:           "HTML-Formular zum Bearbeiten dieses Texts",
 	DocsDocTextsItemRelDeleteForm:         "HTML-Bestätigungsformular zum Löschen dieses Texts",
+	DocsDocTextsItemRelSearch:             "Autovervollständigungsvorschläge gefiltert auf diesen Text",
 	DocsDocTextsEditFormRelItem:           "Zu bearbeitender Text",
 	DocsDocTextsDeleteFormRelItem:         "Zu löschender Text",
 	DocsDocTextsEnclosureRelItem:          "Übergeordneter Text dieser Datei",
 	DocsDocTextsStatusRelItem:             "Text, dessen Status gemeldet wird",
 	DocsDocMethods:                        "Erlaubte Methoden",
 	DocsDocPathParamsTitle:                "Pfadparameter",
+	DocsDocQueryParamsTitle:               "Abfrageparameter",
+	DocsQuerySuggestionsText:              "Eingabetext; ein unvollständiges Wort am Ende liefert Autovervollständigung, ein Leerzeichen am Ende liefert Vorschläge für das nächste Wort",
+	DocsQuerySuggestionsSource:            "Vorschläge anhand des Ressourcenpfads auf einen einzelnen fertig verarbeiteten Text beschränken",
+	DocsQuerySuggestionsLimit:             "Maximale Anzahl zurückgegebener Vorschläge",
+	DocsQuerySuggestionsNext:              "Nur für HTML: leitet auf die kanonische Textabfrage mit dem gewählten Vorschlag weiter",
+	DocsQueryTextsFileDownload:            "Wenn vorhanden, wird Content-Disposition: attachment statt inline gesendet",
+	DocsQueryTextsCreateFormText:          "Füllt das Textfeld des HTML-Erstellungsformulars vorab aus",
+	DocsSuggestionsConflictDescription:    "Der ausgewählte Text ist noch nicht für Vorschläge bereit (ausstehend, in Verarbeitung oder fehlgeschlagen)",
 	DocsDocOperationsTitle:                "Operationen",
 	DocsDocCacheControl:                   "Cache-Control",
 	DocsDocSchema:                         "Schema",

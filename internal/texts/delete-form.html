@@ -1,9 +1,4 @@
 {{define "body"}}
-<main>
-    <h1>
-        {{T "TextsDeleteFormTitle" .Name}}
-    </h1>
-    {{template "text_delete_confirm" .}}
-    {{template "text_delete_button" .}}
-</main>
+{{template "text_delete_confirm" .}}
+{{template "text_delete_button" .}}
 {{end}}

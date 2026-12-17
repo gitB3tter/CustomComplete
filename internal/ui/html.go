@@ -18,10 +18,46 @@ type BaseDataHTML struct {
 	MetaDescription string
 	Lang            language.Tag
 	NoIndex         bool
-	HasError        bool
+	Banner          Banner
+	Errors          Errors
+	ErrorSummary    bool
 	Breadcrumbs     weblinking.Links
 	Back            weblinking.Link
 	Links           weblinking.Links
+}
+
+type bannerKind string
+
+const (
+	_             bannerKind = ""
+	BannerError   bannerKind = "error"
+	BannerInfo    bannerKind = "info"
+	BannerSuccess bannerKind = "success"
+)
+
+type Banner struct {
+	Kind    bannerKind
+	Message string
+	Link    weblinking.Link
+}
+
+type ErrorItem struct {
+	// optional; if set, the page must contain a visible, focusable element with id == Name
+	Name    string
+	Message string
+	Link    weblinking.Link
+	NewTab  bool
+}
+
+type Errors []ErrorItem
+
+func (errs Errors) For(name string) string {
+	for _, e := range errs {
+		if e.Name == name {
+			return e.Message
+		}
+	}
+	return ""
 }
 
 const (

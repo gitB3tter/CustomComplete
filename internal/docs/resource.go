@@ -32,6 +32,7 @@ type resourceDoc struct {
 	Methods     string
 	Description string
 	PathParams  []field
+	QueryParams []field
 	Linkrels    linkrels
 	Responses   responseTable
 	Operations  []operationDoc
@@ -40,10 +41,7 @@ type resourceDoc struct {
 
 func (h *docsHandler) initResources(baseTemplates *ui.BaseTemplates) error {
 	for _, pat := range h.meta.SortedPatterns() {
-		mp := h.meta[pat]
-		if mp == nil || mp.DocPath.IsZero() {
-			continue
-		}
+		mp := h.meta.MustResource(pat)
 
 		data := make(map[language.Tag]any, len(i18n.SupportedLanguages))
 		escapes := make(map[language.Tag]weblinking.Link, len(i18n.SupportedLanguages))
@@ -87,7 +85,7 @@ func (h *docsHandler) initResources(baseTemplates *ui.BaseTemplates) error {
 	return nil
 }
 
-func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern, mp *meta.Path) resourceDoc {
+func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern, mp *meta.Resource) resourceDoc {
 	T := i18n.Func(langTag)
 	homeLink := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome))
 	docsLink := weblinking.New(weblinking.Up, routes.DocsPath.URL()).WithTitle(T(i18n.NavigationDocumentation))
@@ -105,21 +103,45 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 		})
 	}
 
+	var queryParams []field
+	for _, qp := range mp.Get().QueryParams {
+		req := T(i18n.CommonNo)
+		if qp.Required {
+			req = T(i18n.CommonYes)
+		}
+		qpConstraints := formatConstraints(langTag, qp.Schema)
+		for _, acc := range qp.Accepts {
+			qpConstraints = append(qpConstraints, h.meta.MustResource(acc).Title(langTag))
+		}
+		queryParams = append(queryParams, field{
+			Name:        qp.Name,
+			Required:    req,
+			Type:        formatSchemaType(qp.Schema.Type),
+			Constraints: qpConstraints,
+			Description: qp.Description(langTag),
+		})
+	}
+
 	title := mp.Title(langTag)
 	rels := linkrels{Context: title}
 	for _, l := range mp.Links() {
-		target := h.meta[l.Pattern()]
-		targetTitle := l.Pattern().String()
-		var targetDoc httpath.Path
-		if target != nil {
-			targetTitle = target.Title(langTag)
-			targetDoc = target.DocPath
+		if l.IsExternal() {
+			targetDoc, _ := l.Pattern().(httpath.Path)
+			rels.Links = append(rels.Links, linkrel{
+				Rel:         l.Rel(),
+				RelLink:     extensionRelLink(l.Rel()),
+				Title:       l.Title(langTag),
+				TargetDoc:   targetDoc,
+				Description: l.Description(langTag),
+			})
+			continue
 		}
+		target := h.meta.MustResource(l.Pattern())
 		rels.Links = append(rels.Links, linkrel{
 			Rel:         l.Rel(),
 			RelLink:     extensionRelLink(l.Rel()),
-			Title:       targetTitle,
-			TargetDoc:   targetDoc,
+			Title:       target.Title(langTag),
+			TargetDoc:   target.DocPath,
 			Description: l.Description(langTag),
 		})
 	}
@@ -198,9 +220,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 			Method:       http.MethodPut,
 			ContentTypes: mp.Get().ResponseTypes(),
 		}
-		if mp.Put.MaxContentSize > 0 {
-			op.MaxContentSizeFmt = i18n.FormatBytesLocale(mp.Put.MaxContentSize, langTag)
-		}
+		op.MaxContentSizeFmt = i18n.FormatBytesLocale(mp.Get().MaxContentSize(), langTag)
 		for _, r := range mp.Get().Responses {
 			req := request{
 				ContentType: r.Type,
@@ -224,7 +244,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 		}
 		if mp.Delete.Redirect != nil {
 			op.RedirectTitle = mp.Delete.Redirect.String()
-			if target := h.meta[mp.Delete.Redirect]; target != nil {
+			if target, ok := h.meta.Resource(mp.Delete.Redirect); ok {
 				op.RedirectTitle = target.Title(langTag)
 				op.RedirectDoc = target.DocPath
 			}
@@ -233,8 +253,8 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 	}
 
 	var spec *attachment
-	if !mp.SpecPath.IsZero() {
-		spec = h.attachmentFor(langTag, mp.SpecPath, mediatypes.OpenAPIJSON)
+	if specsPath := h.meta.SpecsPath(); !specsPath.IsZero() {
+		spec = h.attachmentFor(langTag, specsPath, mediatypes.OpenAPIJSON)
 	}
 
 	return resourceDoc{
@@ -249,6 +269,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 		Methods:     strings.Join(mp.Methods(), ", "),
 		Description: mp.Description(langTag),
 		PathParams:  pathParams,
+		QueryParams: queryParams,
 		Linkrels:    rels,
 		Responses:   respTable,
 		Operations:  ops,

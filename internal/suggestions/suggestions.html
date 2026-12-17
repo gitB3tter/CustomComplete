@@ -1,37 +1,8 @@
 {{define "body"}}
-{{if .NoTexts}}
-{{template "partials_banner-notification-start"}}
-<p>
-    {{T "SuggestionsNoTexts"}}.
-</p>
-<a href="/texts/new">{{T "NavigationTextsCreateForm"}}</a>
-{{template "partials_banner-notification-end"}}
-{{end}}
-{{if .InternalError}}
-{{template "partials_banner-error-start"}}
-<p>
-    {{T "SuggestionsError"}}.
-    {{with .LinkBack}}
-    {{template "partials_link-body" .}}
-    {{end}}
-</p>
-{{template "partials_banner-error-end"}}
-{{end}}
-{{template "partials_error-summary-start" not .Error}}
-<li>
-    {{.Error}}.
-    {{with .LinkBack}}
-    {{template "partials_link-body" .}}
-    {{end}}
-</li>
-{{template "partials_error-summary-end"}}
-<h1>
-    {{ .Base.Title}}
-</h1>
 <suggestions-enhance>
     <form method="get">
-        {{if .FilterTextID}}
-        <input type="hidden" name="textID" value="{{.FilterTextID}}">
+        {{if .FilterSource}}
+        <input type="hidden" name="source" value="{{.FilterSource}}">
         {{end}}
         <input type="hidden" name="limit" value="{{.Limit}}">
         <div class="form-group">

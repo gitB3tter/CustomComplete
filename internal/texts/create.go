@@ -2,6 +2,7 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/httpath"
@@ -10,15 +11,14 @@ import (
 	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
+	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 
 	"golang.org/x/text/language"
-)
-
-const (
-	flashValueCreated string = "text.created"
 )
 
 var CreateSchemaPath httpath.Path = schemaPath.Join("create")
@@ -50,147 +50,135 @@ func createSchema(langTag language.Tag) schema.Root {
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	langTag := i18n.LangTagFromContext(ctx)
-	T := i18n.Func(langTag)
-	metaPost := h.meta.MustPost(CollectionPath, langTag)
-	escape := metaPost.Escape()
+	langTag := i18n.LangTagFromContext(r.Context())
+	col := h.meta.Must(CollectionPath, langTag, nil)
+	escape := col.Link(weblinking.Collection)
 
-	var errsField errs.Fields
 	allowedSources := sources{text, file}
 	userData, filename, contents, errSource, proceed := parseMultipartFormOrRespond(w, r, langTag, escape, allowedSources)
 	if !proceed {
 		return
 	}
-	var err error
+
+	respondInternalError := func(err error) {
+		slog.ErrorContext(r.Context(), "create text failed", slog.Any("err", err))
+		detail := i18n.Translate(langTag, i18n.TextsCreateError)
+		transport.WriteError(
+			w, r,
+			http.StatusInternalServerError,
+			transport.ProblemGeneric(detail),
+			weblinking.Links{escape},
+			func(langTag language.Tag) ([]byte, error) {
+				return h.bufferCreateForm(
+					langTag,
+					newFormData(userData, langTag),
+					nil,
+					ui.Banner{Kind: ui.BannerError, Message: detail},
+				)
+			},
+		)
+	}
+
 	var srcContents catalog.SourceContents
+	var err error
+	var errsField errs.Fields
 	if errSource != nil {
-		errCoded, proceed := codedOrRespond(w, r, errSource, escape)
-		if !proceed {
+		errCoded, ok := errors.AsType[*errs.Coded](errSource)
+		if !ok {
+			respondInternalError(errSource)
 			return
 		}
-		errsField.AddCoded(sourceField, errCoded, T(i18n.TextsCreateFormUnselected))
+		errsField.AddCoded(sourceField, *errCoded, i18n.Translate(langTag, i18n.TextsCreateFormUnselected))
 	} else {
 		if srcContents, err = catalog.ParseSourceContents(contents); err != nil {
-			errCoded, proceed := codedOrRespond(w, r, err, escape)
-			if !proceed {
+			errCoded, ok := errors.AsType[*errs.Coded](err)
+			if !ok {
+				respondInternalError(err)
 				return
 			}
-			errsField = append(errsField, mapSourceContentsError(langTag, allowedSources, userData.Source, errCoded))
+			errsField = append(errsField, mapSourceContentsError(langTag, allowedSources, userData.Source, *errCoded))
 		}
 	}
 
 	var docName constraints.Label
 	if docName, err = constraints.ParseLabel(userData.Name); err != nil {
-		errCoded, proceed := codedOrRespond(w, r, err, escape)
-		if !proceed {
+		errCoded, ok := errors.AsType[*errs.Coded](err)
+		if !ok {
+			respondInternalError(err)
 			return
 		}
-		errsField = append(errsField, mapNameError(langTag, errCoded))
+		errsField = append(errsField, mapNameError(langTag, *errCoded))
 	}
 
 	if len(errsField) > 0 {
-		h.respondCreateErrors(w, r, userData, errsField, escape)
+		transport.WriteError(
+			w, r,
+			http.StatusUnprocessableEntity,
+			transport.ProblemFieldError(langTag, errsField, ""),
+			weblinking.Links{escape},
+			func(langTag language.Tag) ([]byte, error) {
+				return h.bufferCreateForm(
+					langTag,
+					newFormData(userData, langTag),
+					newFormErrors(errsField, userData.Source, langTag),
+					ui.Banner{},
+				)
+			},
+		)
 		return
 	}
 
 	doc, docID, err := h.service.CreateDocument(docName, deriveFilename(docName, filename, contents), srcContents)
 	if err != nil {
-		transport.InternalError(w, r, err, escape)
+		respondInternalError(err)
 		return
 	}
 
-	metaItem := metaPost.ResourceGet().WithParams(itemParams(docID))
-	itemPath := metaItem.Path()
+	item := h.meta.Must(ItemPathPattern, langTag, itemParams(docID))
+	itemPath := item.Path()
 
 	if transport.IsFullDocumentNavigation(r) {
-		http.SetCookie(w, &http.Cookie{
-			Name:   string(flashCreated),
-			Value:  flashValueCreated,
-			MaxAge: 60,
-			Path:   itemPath.String(),
-		})
-		transport.SeeOther(w, r, itemPath, T(i18n.TextsCreateFlashSuccess))
+		setFlash(w, itemPath, flashCreated)
+		transport.SeeOther(w, r, itemPath, col.ModifiedSuccess())
 		return
 	}
 
-	prefs := metaPost.Preferences(r.Header)
+	prefs := col.PostPreferences(r.Header)
 	if prefs.Has(meta.ReturnMinimal) {
-		metaPost = metaPost.WithAppliedPreferences(meta.ReturnMinimal)
-		transport.SetHeaders(w.Header(), metaPost.Headers())
-		w.Header().Set("Location", itemPath.String())
-		w.Header().Set("ETag", string(itemETagStrong(doc)))
-		w.Header().Set("Link", itemLinksWithSearch(metaItem, langTag, docID, doc).String())
-		transport.WriteNoBody(ctx, w, metaPost.SuccessStatus())
+		if mediatypes.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatypes.HTML) {
+			setFlash(w, itemPath, flashCreated)
+		}
+		transport.SetHeaders(w.Header(), col.PostHeaders(mediatypes.Type{}, itemPath, meta.ReturnMinimal))
+		w.Header().Set("Link", itemLinksWithSearch(item, mediatypes.Type{}, langTag, doc).String())
+		transport.WriteNoBody(w, col.PostSuccessStatus())
 		return
 	}
 
-	responseType := transport.NegotiateOrFallback(r, metaItem.ResponseTypes())
-	metaItem = metaItem.WithResponseType(responseType)
-	metaPost = metaPost.WithResponseType(responseType)
+	responseType := transport.NegotiateOrFallback(r, item.ResponseTypes())
+	var applied meta.Preferences
 	if prefs.Has(meta.ReturnRepresentation) {
-		metaPost = metaPost.WithAppliedPreferences(meta.ReturnRepresentation)
+		applied = append(applied, meta.ReturnRepresentation)
 	}
 
 	var output []byte
-	var etag string
 	switch responseType {
 	case mediatypes.HTML:
-		output, err = h.bufferItemHTML(langTag, docID, doc, "", nil)
-		if err == nil {
-			etag = string(transport.GetEtagWeak(output))
+		if output, err = h.bufferItemHTML(langTag, docID, doc, nil, ui.Banner{}); err == nil {
+			w.Header().Set("ETag", conditional.ETag(conditional.GetEtagWeak(output)))
 		}
 	case mediatypes.JSON:
-		output, err = json.Marshal(newItemData(doc))
-		etag = string(itemETagStrong(doc))
+		if output, err = json.Marshal(newItemData(doc)); err == nil {
+			w.Header().Set("ETag", conditional.ETag(itemETagStrong(doc)))
+		}
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 	if err != nil {
-		itemEscape := weblinking.New(weblinking.Up, itemPath.URL()).WithTitle(string(doc.Name))
-		transport.InternalError(w, r, err, itemEscape)
+		respondRenderError(w, r, err, i18n.Translate(langTag, i18n.TextsCreateRenderError), item.Link(weblinking.About).WithTitle(string(doc.Name)))
 		return
 	}
 
-	transport.SetHeaders(w.Header(), metaPost.Headers())
-	w.Header().Set("Location", itemPath.String())
-	w.Header().Set("Content-Location", itemPath.String())
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Link", itemLinksWithSearch(metaItem, langTag, docID, doc).String())
-	transport.Write(ctx, w, output, responseType, metaPost.SuccessStatus())
-}
-
-func (h *handler) respondCreateErrors(w http.ResponseWriter, r *http.Request, userData FormUserData, errsField errs.Fields, escape weblinking.Link) {
-	ctx := r.Context()
-	langTag := i18n.LangTagFromContext(ctx)
-	T := i18n.Func(langTag)
-	responseType := transport.ResolveErrorContentType(r)
-
-	var output []byte
-	var err error
-	switch responseType {
-	case mediatypes.HTML:
-		output, err = h.bufferCreateForm(langTag, newFormData(userData, &errsField, langTag))
-	case mediatypes.ProblemJSON, mediatypes.JSON:
-		output, err = transport.ProblemFieldError(ctx, errsField, "")
-	case mediatypes.TextPlain:
-		output = []byte(T(i18n.CommonErrorSummaryTitle) + "\n" + errsField.String())
-	default:
-		panic(transport.ErrUnhandledMediaType(responseType))
-	}
-	if err != nil {
-		transport.InternalError(w, r, err, escape)
-		return
-	}
-
-	if responseType == mediatypes.ProblemJSON || responseType == mediatypes.JSON {
-		w.Header().Set(
-			"Link",
-			weblinking.New(weblinking.DescribedBy, transport.ProblemErrorsPath.URL()).
-				WithTitle(T(i18n.NavigationDocumentation)).
-				String(),
-		)
-	}
-	transport.SetErrorHeaders(w.Header())
-	transport.Write(ctx, w, output, responseType, http.StatusUnprocessableEntity)
+	transport.SetHeaders(w.Header(), col.PostHeaders(responseType, itemPath, applied...))
+	w.Header().Set("Link", itemLinksWithSearch(item, responseType, langTag, doc).String())
+	transport.Write(r.Context(), w, output, responseType, col.PostSuccessStatus())
 }

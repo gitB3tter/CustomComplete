@@ -1,6 +1,7 @@
 package home
 
 import (
+	"customcomplete/internal/cache"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
@@ -26,23 +27,35 @@ type homehandler struct {
 	meta    meta.Meta
 }
 
-func Meta() (meta.Meta, error) {
-	metaPath, err := meta.NewMetaPath(
+func Meta() (meta.Resources, error) {
+	metaPath, err := meta.NewResource(
 		routes.RootPath,
 		nil,
 		i18n.T(i18n.NavigationHome),
 		i18n.T(i18n.HomeMetaDescription),
 		meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML},
-				{Type: mediatypes.LinksetJSON},
-				{Type: mediatypes.Linkset},
+				{Type: mediatypes.HTML, EtagStrong: true},
+				{Type: mediatypes.LinksetJSON, EtagStrong: true},
+				{Type: mediatypes.Linkset, EtagStrong: true},
 			},
-			CacheControl: meta.CachePublic(time.Hour, 24*time.Hour),
+			CacheControl: cache.Public(time.Hour, 24*time.Hour),
 		},
 		meta.Links{
+			meta.NewPathLink(
+				weblinking.ServiceDoc,
+				routes.DocsPath,
+				i18n.T(i18n.NavigationDocumentation),
+				i18n.T(i18n.DocsServiceDocDescription),
+			),
+			meta.NewPathLink(
+				weblinking.ServiceDesc,
+				routes.DocsSpecsPath,
+				i18n.T(i18n.NavigationDocsSpecs),
+				i18n.T(i18n.DocsServiceDescDescription),
+			).WithType(mediatypes.OpenAPIJSON),
 			meta.NewMetaLink(
-				weblinking.Collection,
+				weblinking.Related,
 				texts.CollectionPath,
 				i18n.T(i18n.DocsDocHomeRelTextsCollection),
 			),
@@ -51,30 +64,19 @@ func Meta() (meta.Meta, error) {
 				routes.SuggestionsPath,
 				i18n.T(i18n.DocsDocHomeRelSuggestions),
 			),
-			meta.NewMetaLink(
-				weblinking.ServiceDoc,
-				routes.DocsPath,
-				i18n.T(i18n.DocsServiceDocDescription),
-			),
-			meta.NewMetaLink(
-				weblinking.ServiceDesc,
-				routes.DocsSpecsPath,
-				i18n.T(i18n.DocsServiceDescDescription),
-			),
 		},
-		meta.MetaPathConfig{
-			DocPath:  routes.DocsPath.Join("home"),
-			SpecPath: routes.DocsSpecsPath,
+		meta.ResourceConfig{
+			DocPath: routes.DocsPath.Join("home"),
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
-	return meta.Meta{routes.RootPath: metaPath}, nil
+	return meta.Resources{routes.RootPath: metaPath}, nil
 }
 
 func (h *homehandler) Register(mux *transport.Mux) {
-	root := h.meta.MustPath(routes.RootPath)
+	root := h.meta.MustResource(routes.RootPath)
 	mux.HandleOptions(root, h.options)
 	mux.HandleGet(root, h.get)
 }
@@ -88,23 +90,23 @@ func NewHandler(baseTemplates *ui.BaseTemplates, m meta.Meta) (*homehandler, err
 	data := make(map[language.Tag]any, len(i18n.SupportedLanguages))
 
 	for _, langTag := range i18n.SupportedLanguages {
-		metaGet := m.MustGet(routes.RootPath, langTag)
+		res := m.Must(routes.RootPath, langTag, nil)
 
 		data[langTag] = struct {
 			Base ui.BaseDataHTML
 		}{
 			Base: ui.BaseDataHTML{
-				Title:           metaGet.Title(),
+				Title:           res.Title(),
 				Lang:            langTag,
-				MetaDescription: metaGet.Description(),
-				Links:           metaGet.WithResponseType(mediatypes.HTML).Links(nil),
+				MetaDescription: res.Description(),
+				Links:           res.Links(mediatypes.HTML, nil),
 			},
 		}
 
-		linkset := metaGet.WithResponseType(mediatypes.Linkset).Links(nil).Linkset()
+		linkset := res.Links(mediatypes.Linkset, nil).Linkset()
 		content[mediatypes.Linkset][langTag] = transport.NewPrebakedContent([]byte(linkset), mediatypes.Linkset)
 
-		linksetJSON, err := metaGet.WithResponseType(mediatypes.LinksetJSON).Links(nil).MarshalJSON()
+		linksetJSON, err := res.Links(mediatypes.LinksetJSON, nil).MarshalJSON()
 		if err != nil {
 			return nil, err
 		}
@@ -123,28 +125,26 @@ func NewHandler(baseTemplates *ui.BaseTemplates, m meta.Meta) (*homehandler, err
 }
 
 func (h *homehandler) get(w http.ResponseWriter, r *http.Request) {
-	langTag := i18n.LangTagFromContext(r.Context())
-	metaGet := h.meta.MustGet(routes.RootPath, langTag)
-
-	responseType, proceed := transport.NegotiateOr406(w, r, metaGet.Escape(), metaGet.ResponseTypes())
+	langTag, responseType, _, proceed := transport.NegotiateMeta(w, r, h.meta, routes.RootPath)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithResponseType(responseType)
+	res := h.meta.Must(routes.RootPath, langTag, nil)
 
 	content, ok := h.content[responseType][langTag]
 	if !ok {
 		panic(transport.ErrUnhandledMediaType(responseType))
 	}
 
-	transport.SetHeaders(w.Header(), metaGet.Headers())
-	w.Header().Set("Link", metaGet.Links(nil).String())
+	transport.SetHeaders(w.Header(), res.GetHeaders(responseType))
+	w.Header().Set("Link", res.Links(responseType, nil).String())
 	content.ServeHTTP(w, r)
 }
 
 func (h *homehandler) options(w http.ResponseWriter, r *http.Request) {
-	metaOptions := h.meta.MustOptions(routes.RootPath, i18n.LangTagFromContext(r.Context()))
-	transport.SetHeaders(w.Header(), metaOptions.Headers())
-	w.Header().Set("Link", metaOptions.Links().String())
-	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+	langTag := i18n.LangTagFromContext(r.Context())
+	res := h.meta.Must(routes.RootPath, langTag, nil)
+	transport.SetHeaders(w.Header(), res.OptionsHeaders())
+	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	transport.WriteNoBody(w, http.StatusNoContent)
 }

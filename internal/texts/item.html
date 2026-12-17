@@ -1,40 +1,21 @@
 {{define "body"}}
-<main>
-    {{template "partials_error-summary-start" not .ErrorPrecondition}}
-    {{with .ErrorPrecondition}}
-    <!-- html-validate-disable element-permitted-parent-->
-    <li>
-        {{.CustomMessage (T "TextsDeletePrecondition") (T "TextsDeleteNoPrecondition")}}
-    </li>
-    <!-- html-validate-enable element-permitted-parent-->
-    {{end}}
-    {{template "partials_error-summary-end"}}
-    {{if .Flash}}
-    {{template "partials_banner-success" .Flash}}
-    {{end}}
-    <h1>
-        {{.Name}}
-    </h1>
-    {{template "text_status" .}}
-    <section aria-labelledby="file-heading">
-        <h2 id="file-heading">
-            {{T "TextsFieldFile"}}
-        </h2>
-        {{template "texts_attachement" . }}
-    </section>
-    <nav aria-labelledby="actions-heading">
-        <h2 id="actions-heading">
-            {{T "TextsItemManage"}}
-        </h2>
-        <div class="action-bar">
-            <a href="/texts/{{.ID}}/edit" rel="edit-form">{{T "CommonActionEdit"}}</a>
-            <a href="/texts/{{.ID}}/delete" rel="{{relURL `delete-form`}}" class="no-js">{{T "CommonActionDelete"}}</a>
-            <button type="button" class="js"
-                onclick="if(document.getElementById('delete-form'));event.preventDefault(),document.getElementById('delete-form')?.showModal()">
-                {{T "CommonActionDelete"}}
-            </button>
-            <dialog id="delete-form">
-                <h1 tabindex="-1" autofocus>
+{{template "text_status" .}}
+<section aria-labelledby="file-heading">
+    <h2 id="file-heading">
+        {{T "TextsFieldFile"}}
+    </h2>
+    {{template "texts_attachement" . }}
+</section>
+<nav aria-labelledby="actions-heading">
+    <h2 id="actions-heading">
+        {{T "TextsItemManage"}}
+    </h2>
+    <div class="action-bar">
+        <a href="/texts/{{.ID}}/edit" rel="edit-form">{{T "CommonActionEdit"}}</a>
+        <dialog-link>
+            <a href="/texts/{{.ID}}/delete" rel="{{relURL `delete-form`}}">{{T "CommonActionDelete"}}</a>
+            <dialog aria-labelledby="dialog-heading">
+                <h1 id="dialog-heading" tabindex="-1" autofocus>
                     {{T "TextsDeleteFormTitle" .Name}}
                 </h1>
                 {{template "text_delete_confirm" .}}
@@ -47,7 +28,7 @@
                     </form>
                 </div>
             </dialog>
-        </div>
-    </nav>
-</main>
+        </dialog-link>
+    </div>
+</nav>
 {{end}}

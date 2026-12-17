@@ -8,8 +8,8 @@
     <meta name="application-name" content='{{T "ApplicationName"}}'>
     <!-- html-validate-disable long-title -->
     <!-- html-validate-disable attr-case -->
-    <title {{if .Base.HasError}}data-error="{{T `CommonErrorMessagePrefixSR`}}" {{end}}>
-        {{- if .Base.HasError -}}
+    <title data-error-prefix="{{T `CommonErrorMessagePrefixSR`}}">
+        {{- if or .Base.Errors (eq .Base.Banner.Kind "error") -}}
         {{- T "CommonErrorMessagePrefixSR" -}}{{": "}}
         {{- end -}}
         {{- if .Base.Title -}}
@@ -45,13 +45,12 @@
     <link rel="stylesheet" href="/static/style/theme-system.css">
     <link rel="stylesheet" href="/static/style/styles.css">
     <script type="module" src="/static/script/enhance.js"></script>
-    {{if .Base.Back.Target}}
-    {{template "partials_link-head" .Base.Back}}
-    {{end}}
-    {{with .Base.Links}}
-    {{range .}}
+    {{if .Base.Links}}
+    {{range .Base.Links}}
     {{template "partials_link-head" .}}
     {{end}}
+    {{else if .Base.Back.Target}}
+    {{template "partials_link-head" .Base.Back}}
     {{end}}
     {{block "head-elements" .}}{{end}}
 </head>
@@ -71,9 +70,25 @@
         </ol>
     </nav>
     {{else if .Base.Back.Target}}
-    <a href="{{.Base.Back.Target}}" rel="{{.Base.Back.Rel}}">{{.Base.Back.Title}}</a>
+    {{template "partials_link-body" .Base.Back}}
     {{end}}
-    {{template "body" .}}
+    <main>
+        {{if .Base.Banner.Kind}}{{template "partials_banner" .Base.Banner}}{{end}}
+        {{if or .Base.Errors .Base.ErrorSummary}}
+        <section id="error-summary" aria-labelledby="error-heading" tabindex="-1" {{if not .Base.Errors}}hidden{{end}}>
+            <h2 id="error-heading">{{T "CommonErrorSummaryTitle"}}</h2>
+            <ul>
+                {{range .Base.Errors}}
+                {{template "partials_error-item" .}}
+                {{end}}
+            </ul>
+        </section>
+        {{end}}
+        {{block "heading" .}}
+        <h1 id="page-heading">{{.Base.Title}}</h1>
+        {{end}}
+        {{template "body" .}}
+    </main>
 </body>
 
 </html>

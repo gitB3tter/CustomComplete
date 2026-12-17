@@ -20,18 +20,25 @@ const (
 )
 
 func NewRoot(path httpath.Path, required map[string]Schema) Root {
+	if path.IsZero() {
+		panic("schema: root $id path is zero")
+	}
 	return Root{
 		SchemaURI: uri,
 		ID:        path,
 		Schema: Schema{
-			Type:       Object,
-			Required:   slices.Sorted(maps.Keys(required)),
-			Properties: required,
+			Type:                 Object,
+			Required:             slices.Sorted(maps.Keys(required)),
+			Properties:           required,
+			AdditionalProperties: new(false),
 		},
 	}
 }
 
 func NewRootFrom(path httpath.Path, s Schema) Root {
+	if path.IsZero() {
+		panic("schema: root $id path is zero")
+	}
 	return Root{
 		SchemaURI: uri,
 		ID:        path,
@@ -49,6 +56,11 @@ type Root struct {
 
 func (root Root) WithTitle(title string) Root {
 	root.Title = title
+	return root
+}
+
+func (root Root) WithMeta(title, description string) Root {
+	root.Schema = root.Schema.WithMeta(title, description)
 	return root
 }
 
@@ -70,6 +82,11 @@ func (root Root) WithOneOf(schemas ...Schema) Root {
 	return root
 }
 
+func (root Root) WithNot(not Schema) Root {
+	root.Not = &not
+	return root
+}
+
 // AsMergePatch derives an RFC 7396 merge-patch schema from a resource schema:
 // all fields become optional and readOnly properties are excluded.
 func (root Root) AsMergePatch() Root {
@@ -87,8 +104,53 @@ func (root Root) AsMergePatch() Root {
 	return root
 }
 
+type Reference struct {
+	path httpath.Path
+	ptr  string
+}
+
+func (r Reference) MarshalText() ([]byte, error) {
+	if r.ptr != "" {
+		return []byte(r.ptr), nil
+	}
+	return r.path.MarshalText()
+}
+
+func (s Schema) RewriteRefs(fn func(httpath.Path) string) Schema {
+	if !s.Ref.path.IsZero() {
+		s.Ref = Reference{ptr: fn(s.Ref.path)}
+	}
+	if s.Items != nil {
+		items := s.Items.RewriteRefs(fn)
+		s.Items = &items
+	}
+	if len(s.Properties) > 0 {
+		props := make(map[string]Schema, len(s.Properties))
+		for k, v := range s.Properties {
+			props[k] = v.RewriteRefs(fn)
+		}
+		s.Properties = props
+	}
+	if len(s.OneOf) > 0 {
+		oneOf := make([]Schema, len(s.OneOf))
+		for i, v := range s.OneOf {
+			oneOf[i] = v.RewriteRefs(fn)
+		}
+		s.OneOf = oneOf
+	}
+	if s.Not != nil {
+		not := s.Not.RewriteRefs(fn)
+		s.Not = &not
+	}
+	return s
+}
+
 func Ref(path httpath.Path) Schema {
-	return Schema{Ref: path}
+	return Schema{Ref: Reference{path: path}}
+}
+
+func RefPtr(ptr string) Schema {
+	return Schema{Ref: Reference{ptr: ptr}}
 }
 
 func New(types ...Type) Schema {
@@ -142,7 +204,7 @@ func From[T any](_ ...T) Schema {
 }
 
 type Schema struct {
-	Ref              httpath.Path      `json:"$ref,omitzero"`
+	Ref              Reference         `json:"$ref,omitzero"`
 	Title            string            `json:"title,omitzero"`
 	Description      string            `json:"description,omitzero"`
 	Type             any               `json:"type,omitzero"`
@@ -156,14 +218,13 @@ type Schema struct {
 	Pattern          string            `json:"pattern,omitzero"`
 	ReadOnly         bool              `json:"readOnly,omitzero"`
 	Enum             []any             `json:"enum,omitzero"`
+	Default          any               `json:"default,omitzero"`
 	Examples         []any             `json:"examples,omitzero"`
 	Required         []string          `json:"required,omitzero"`
 	Properties       map[string]Schema `json:"properties,omitzero"`
 	OneOf            []Schema          `json:"oneOf,omitzero"`
 	Not              *Schema           `json:"not,omitzero"`
-	Items            struct {
-		Ref httpath.Path `json:"$ref"`
-	} `json:"items,omitzero"`
+	Items                *Schema           `json:"items,omitzero"`
 	AdditionalProperties *bool `json:"additionalProperties,omitzero"`
 	//all codes that are not directly mappable to json keywords
 	XConstraints Constraints `json:"x-constraints,omitzero"`
@@ -226,6 +287,11 @@ func (s Schema) WithExamples(examples ...any) Schema {
 	return s
 }
 
+func (s Schema) WithDefault(value any) Schema {
+	s.Default = value
+	return s
+}
+
 func (s Schema) WithMinimum(min int64) Schema {
 	s.Minimum = &min
 	return s
@@ -249,8 +315,13 @@ func (s Schema) WithProperties(properties map[string]Schema) Schema {
 	return s
 }
 
+func (s Schema) WithItems(item Schema) Schema {
+	s.Items = &item
+	return s
+}
+
 func (s Schema) WithItemsRef(path httpath.Path) Schema {
-	s.Items.Ref = path
+	s.Items = &Schema{Ref: Reference{path: path}}
 	return s
 }
 
@@ -260,7 +331,7 @@ func (s Schema) AsReadOnly() Schema {
 }
 
 func (s Schema) WithRef(path httpath.Path) Schema {
-	s.Ref = path
+	s.Ref = Reference{path: path}
 	return s
 }
 
@@ -284,13 +355,23 @@ func (s Schema) WithNot(not Schema) Schema {
 	return s
 }
 
+// IsUnconstrainedString reports whether s accepts any arbitrary string value
+// without type conversion or validation constraints.
+func (s Schema) IsUnconstrainedString() bool {
+	s.Title = ""
+	s.Description = ""
+	s.Default = nil
+	s.Examples = nil
+	s.ReadOnly = false
+	return reflect.DeepEqual(s, Schema{Type: String})
+}
+
 type Constraints struct {
-	MinBytes int64    `json:"minBytes,omitzero"`
-	MaxBytes int64    `json:"maxBytes,omitzero"`
-	MinWords int64    `json:"minWords,omitzero"`
-	MaxWords int64    `json:"maxWords,omitzero"`
-	Encoding string   `json:"encoding,omitzero"`
-	Rules    []string `json:"rules,omitzero"`
+	MinBytes int64  `json:"minBytes,omitzero"`
+	MaxBytes int64  `json:"maxBytes,omitzero"`
+	MinWords int64  `json:"minWords,omitzero"`
+	MaxWords int64  `json:"maxWords,omitzero"`
+	Encoding string `json:"encoding,omitzero"`
 }
 
 func RequiredOneOff(langTag language.Tag, name string, schemas []Schema) string {

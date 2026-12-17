@@ -2,58 +2,31 @@
 
 <!-- banners -->
 
-{{define "partials_banner-notification-start"}}
-<div class="banner" tabindex="-1">
+{{define "partials_banner"}}
+<div class="banner" tabindex="-1" data-type="{{.Kind}}">
     <div>
         <h2>
-            {{T "CommonNotificationInfo"}}
-        </h2>
-    </div>
-    {{end}}
-    {{define "partials_banner-notification-end"}}
-</div>
-{{end}}
-
-{{define "partials_banner-success"}}
-<div class="banner" data-type="success" tabindex="-1">
-    <div>
-        <h2>
-            {{T "CommonNotificationSuccess"}}
+            {{if eq .Kind "error"}}{{T "CommonErrorService"}}
+            {{else if eq .Kind "success"}}{{T "CommonNotificationSuccess"}}
+            {{else}}{{T "CommonNotificationInfo"}}{{end}}
         </h2>
     </div>
     <p>
-        {{.}}
+        {{.Message}}
+        {{if .Link.Target}}{{template "partials_link-body" .Link}}{{end}}
     </p>
 </div>
 {{end}}
 
-
-{{define "partials_banner-success-template"}}
-<template data-success>
-    {{template "partials_banner-success" (T .)}}
-</template>
-{{end}}
-
-{{define "partials_banner-error-start"}}
-<div class="banner" data-type="error" tabindex="-1">
-    <div>
-        <h2>
-            {{T "CommonErrorService"}}
-        </h2>
-    </div>
-    {{end}}
-    {{define "partials_banner-error-end"}}
-</div>
-{{end}}
-
-{{define "partials_error-summary-start"}}
-<section id="error-summary" aria-labelledby="error-heading" tabindex="-1" {{if .}}hidden{{end}}>
-    <h2 id="error-heading">{{T "CommonErrorSummaryTitle"}}</h2>
-    <ul>
-        {{end}}
-        {{define "partials_error-summary-end"}}
-    </ul>
-</section>
+{{define "partials_error-item"}}
+<!-- html-validate-disable element-permitted-parent -->
+<li>
+    {{if .Name}}<a href="#{{.Name}}">{{.Message}}</a>{{else}}{{.Message}}{{end}}
+    {{if .Link.Target}}{{if .NewTab}}<a href="{{.Link.Target}}" target="_blank"
+        rel="noopener noreferrer">{{.Link.Title}} {{T "CommonAnchorNewTab"}}</a>{{else}}{{template
+    "partials_link-body" .Link}}{{end}}{{end}}
+</li>
+<!-- html-validate-enable element-permitted-parent -->
 {{end}}
 
 
@@ -80,12 +53,13 @@
 <!-- Links -->
 
 {{define "partials_link-body"}}
-<a href="{{.Target}}" {{if not .Type.IsZero}} type="{{.Type}}" {{end}} rel="{{.Rel}}">{{.Title}}</a>
+<!-- html-validate-disable no-dup-attr -->
+<a href="{{.Target}}" {{if not .Type.IsZero}} type="{{.Type}}" {{end}} {{if .Rel}} rel="{{.Rel}}" {{end}}>{{.Title}}</a>
 {{end}}
 
 {{define "partials_link-head"}}
 {{if and .Rel (not .Context)}}
-<!-- html-validate-disable no-dup-attr -->
-<link href="{{.Target}}" {{if not .Type.IsZero}} type="{{.Type}}" {{end}} rel="{{.Rel}}" {{if .Lang}} hreflang="{{.Lang}}" {{end}} {{if .Title}} title="{{.Title}}" {{end}}>
+<link href="{{.Target}}" {{if not .Type.IsZero}} type="{{.Type}}" {{end}} rel="{{.Rel}}" {{if .Lang}}
+    hreflang="{{.Lang}}" {{end}} {{if .Title}} title="{{.Title}}" {{end}}>
 {{end}}
 {{end}}

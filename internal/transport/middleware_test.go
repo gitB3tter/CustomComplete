@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"customcomplete/internal/mediatypes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,5 +82,72 @@ func TestRecover(t *testing.T) {
 		}()
 
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/abort", nil))
+	})
+}
+
+func TestLimitBody(t *testing.T) {
+	okHandler := func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+
+	t.Run("empty body without Content-Type returns 415", func(t *testing.T) {
+		h := NegotiateLanguage(LimitBody(okHandler, mediatypes.Types{mediatypes.URLEncoded}, 256))
+		req := httptest.NewRequest(http.MethodPost, "/texts/1/delete", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("status = %d, want %d (body=%s)", rec.Code, http.StatusUnsupportedMediaType, rec.Body.String())
+		}
+		if got := rec.Header().Get("Accept-Post"); got != mediatypes.URLEncoded.String() {
+			t.Errorf("Accept-Post = %q, want %q", got, mediatypes.URLEncoded.String())
+		}
+	})
+
+	t.Run("non-empty body without Content-Type returns 415", func(t *testing.T) {
+		h := NegotiateLanguage(LimitBody(okHandler, mediatypes.Types{mediatypes.URLEncoded}, 256))
+		req := httptest.NewRequest(http.MethodPost, "/texts/1/delete", strings.NewReader("If-Match=abc"))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnsupportedMediaType)
+		}
+	})
+
+	t.Run("non-empty body with unsupported Content-Type returns 415", func(t *testing.T) {
+		h := NegotiateLanguage(LimitBody(okHandler, mediatypes.Types{mediatypes.URLEncoded}, 256))
+		req := httptest.NewRequest(http.MethodPost, "/texts/1/delete", strings.NewReader("<x/>"))
+		req.Header.Set("Content-Type", "application/xml")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnsupportedMediaType)
+		}
+	})
+
+	t.Run("NoBody allows empty body and rejects non-empty body with 400", func(t *testing.T) {
+		h := NegotiateLanguage(NoBody(okHandler))
+
+		recEmpty := httptest.NewRecorder()
+		h.ServeHTTP(recEmpty, httptest.NewRequest(http.MethodGet, "/texts", nil))
+		if recEmpty.Code != http.StatusNoContent {
+			t.Fatalf("empty body status = %d, want %d", recEmpty.Code, http.StatusNoContent)
+		}
+
+		recBody := httptest.NewRecorder()
+		h.ServeHTTP(recBody, httptest.NewRequest(http.MethodGet, "/texts", strings.NewReader("unexpected")))
+		if recBody.Code != http.StatusBadRequest {
+			t.Fatalf("non-empty body status = %d, want %d", recBody.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("ContentLength exceeding maxBodySize returns 413", func(t *testing.T) {
+		h := NegotiateLanguage(LimitBody(okHandler, mediatypes.Types{mediatypes.URLEncoded}, 10))
+		req := httptest.NewRequest(http.MethodPost, "/texts/1/delete", strings.NewReader("If-Match=1234567890"))
+		req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
+		}
 	})
 }

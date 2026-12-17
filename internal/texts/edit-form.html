@@ -1,54 +1,32 @@
 <!-- html-validate-disable attr-case-->
 <!-- html-validate-disable attr-spacing-->
 {{define "body"}}
-<main>
-    {{template "partials_error-summary-start" not .EditFormData.HasErrors}}
-    {{with .Errors}}
-    {{template "texts_errors" .}}
-    {{end}}
-    {{with .ErrorPrecondition}}
-    {{if or (.Required) (.Failed)}}
-    <!-- html-validate-disable element-permitted-parent-->
-    <li>
-        {{T "TextsEditFormPreconditionBefore"}}
-        <a href="/texts/{{.ID}}" target="_blank" rel="noopener noreferrer">
-            {{T "TextsEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}
-        </a>
-        {{T "TextsEditFormPreconditionAfter"}}
-    </li>
-    {{end}}
-    {{end}}
-    <!-- html-validate-enable element-permitted-parent-->
-    {{template "partials_error-summary-end"}}
-    <h1>
-        {{T "TextsEditFormTitle" .Name}}
-    </h1>
-    <enhanced-form prefer-return="minimal" error-title-prefix="{{T `CommonErrorMessagePrefixSR`}}">
-        <form method="post" action="/texts/{{.ID}}" enctype="multipart/form-data" novalidate autocomplete="off">
-            {{template "partials_hidden-etag" .ETagStrong}}
-            {{template "texts_name" .}}
-            <conditional-reveal>
-                <fieldset {{if .Errors.source}} data-invalid {{end}} aria-describedby="source-error">
-                    <legend>
-                        {{T "TextsEditFormChoice"}}
-                    </legend>
-                    <div id="source-error">
-                        <p class="error-message" data-default-message='{{T "TextsCreateFormUnselected"}}'>
-                            <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
-                            {{with .Errors.source}}
-                            {{.}}
-                            {{else}}
-                            {{T "TextsCreateFormUnselected"}}
-                            {{end}}
-                        </p>
-                    </div>
-                    <div class="form-group">
-                        <input type="radio" name="source" id="source_keep" value="keep" required {{if eq .Source
-                            `keep`}} checked {{end}}>
-                        <label for="source_keep">
-                            {{T "TextsEditFormChoiceKeep"}}
-                        </label>
-                    </div>
+<enhanced-form prefer-return="representation">
+    <form method="post" action="/texts/{{.ID}}" enctype="multipart/form-data" novalidate autocomplete="off">
+        {{template "partials_hidden-etag" .ETagStrong}}
+        {{template "texts_name" .}}
+        <conditional-reveal>
+            <fieldset {{if .Base.Errors.For `source`}} data-invalid {{end}} aria-describedby="source-error">
+                <legend>
+                    {{T "TextsEditFormChoice"}}
+                </legend>
+                <div id="source-error">
+                    <p class="error-message" data-default-message='{{T "TextsCreateFormUnselected"}}'>
+                        <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
+                        {{with .Base.Errors.For "source"}}
+                        {{.}}
+                        {{else}}
+                        {{T "TextsCreateFormUnselected"}}
+                        {{end}}
+                    </p>
+                </div>
+                <div class="form-group">
+                    <input type="radio" name="source" id="source" value="keep" required {{if eq .Source `keep`}} checked
+                        {{end}}>
+                    <label for="source">
+                        {{T "TextsEditFormChoiceKeep"}}
+                    </label>
+                </div>
                     {{template "texts_attachement" .}}
                     <div class="form-group">
                         <input type="radio" name="source" id="source_text" value="text" required {{if eq .Source
@@ -68,49 +46,27 @@
                     {{template "texts_file" .}}
                 </fieldset>
             </conditional-reveal>
-            <div class="action-bar">
-                {{if .ErrorPrecondition}}
-                {{template "texts_edit_form_precondition-submit"}}
-                {{else}}
-                <button type="submit">
-                    {{T "CommonActionSaveChanges"}}
-                </button>
-                {{end}}
-            </div>
-        </form>
-        {{template "partials_banner-success-template" "TextsUpdateFlashSuccess"}}
-        <template data-error>
-            {{template "partials_banner-error-start" .}}
-            <p data-replace>
-                {{T "TextsEditFormError"}}
-                <a href="/texts/{{.ID}}">{{T "TextsEditFormErrorLabelLink"}}</a>
-            </p>
-            {{template "partials_banner-error-end" .}}
-        </template>
-        <template data-precondition-list>
-            {{template "texts_edit_form_precondition-list" .}}
-        </template>
-        <template data-precondition-submit>
+        <div class="action-bar">
+            {{if .PreconditionError}}
             {{template "texts_edit_form_precondition-submit"}}
-        </template>
-    </enhanced-form>
-</main>
-{{end}}
-
-{{define "texts_edit_form_precondition-list"}}
-<p>
-    {{T "TextsEditFormPreconditionBefore"}} <a href="/texts/{{.ID}}" target="_blank" rel="noopener noreferrer">{{T
-        "TextsEditFormPreconditionAnchor"}} {{T "CommonAnchorNewTab"}}</a> {{T
-    "TextsEditFormPreconditionAfter"}}
-</p>
+            {{else}}
+            <button type="submit">
+                {{T "CommonActionSaveChanges"}}
+            </button>
+            {{end}}
+        </div>
+    </form>
+    <template data-success>{{template "partials_banner" .ClientSuccess}}</template>
+    <template data-error>{{template "partials_banner" .ClientError}}</template>
+    <template data-precondition-list>{{template "partials_error-item" .ClientPrecondition}}</template>
+    <template data-precondition-submit>
+        {{template "texts_edit_form_precondition-submit"}}
+    </template>
+</enhanced-form>
 {{end}}
 
 {{define "texts_edit_form_precondition-submit"}}
 <button type="submit" data-type="warning">
     {{T "TextsEditFormActionOverwrite"}}
 </button>
-{{end}}
-
-{{define "texts_error-summary-precondition"}}
-{{template "texts_edit_form_precondition-list"}}
 {{end}}

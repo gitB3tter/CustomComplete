@@ -1,8 +1,8 @@
 package docs
 
 import (
+	"customcomplete/internal/cache"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/errs"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
@@ -66,7 +66,7 @@ func extensionRelLink(rel weblinking.Rel) string {
 type responseRow struct {
 	Type         mediatypes.Type
 	Label        string
-	CacheControl meta.CacheControl
+	CacheControl cache.Control
 	Schema       *attachment
 }
 
@@ -158,7 +158,7 @@ func formatConstraints(langTag language.Tag, s schema.Schema) []string {
 	T := i18n.Func(langTag)
 	printer := message.NewPrinter(langTag)
 
-	isNotBlank := slices.Contains(s.XConstraints.Rules, errs.NotBlank)
+	isNotBlank := s.Pattern == constraints.NotBlankPattern
 	isSha256Hex := s.Pattern == constraints.Sha256HexPattern &&
 		s.MinCodepoints == constraints.Sha256HexLength &&
 		s.MaxCodepoints == constraints.Sha256HexLength
@@ -183,8 +183,14 @@ func formatConstraints(langTag language.Tag, s schema.Schema) []string {
 		}
 	}
 
-	if s.Pattern != "" && !isSha256Hex && !isSafeFilename && !(isNotBlank && s.Pattern == `\S`) {
+	if s.Pattern != "" && !isSha256Hex && !isSafeFilename && !isNotBlank {
 		out = append(out, T(i18n.DocsConstraintsPattern, s.Pattern))
+	}
+	if s.Format != "" {
+		out = append(out, T(i18n.DocsConstraintsFormat, string(s.Format)))
+	}
+	if s.Default != nil {
+		out = append(out, T(i18n.DocsConstraintsDefault, printer.Sprintf("%v", s.Default)))
 	}
 
 	if s.Minimum != nil {
@@ -208,13 +214,6 @@ func formatConstraints(langTag language.Tag, s schema.Schema) []string {
 	}
 	if s.XConstraints.MaxWords > 0 {
 		out = append(out, T(i18n.DocsConstraintsMaxWords, printer.Sprintf("%d", s.XConstraints.MaxWords)))
-	}
-
-	for _, rule := range s.XConstraints.Rules {
-		if rule == errs.NotBlank {
-			continue
-		}
-		out = append(out, rule)
 	}
 
 	return out

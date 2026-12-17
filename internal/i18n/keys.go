@@ -68,7 +68,6 @@ const (
 	NavigationSuggestions         Key = "NavigationSuggestions"
 	NavigationDocumentation       Key = "NavigationDocumentation"
 	NavigationDocsSchemas         Key = "NavigationDocsSchemas"
-	NavigationDocsProblems        Key = "NavigationDocsProblems"
 	NavigationDocsProblemsGeneric Key = "NavigationDocsProblemsGeneric"
 	NavigationDocsProblemsErrors  Key = "NavigationDocsProblemsErrors"
 	NavigationDocsProblemsError   Key = "NavigationDocsProblemsError"
@@ -87,9 +86,13 @@ const (
 	HTTPRedirectAnchorLabel     Key = "HTTPRedirectAnchorLabel"
 
 	//OpenAPI description
-	HTTPNotModified Key = "HTTPNotModified"
-	//OpenAPI description
-	HTTPVary Key = "HTTPVary"
+	HTTPNotModified          Key = "HTTPNotModified"
+	HTTPNoContentEventStream Key = "HTTPNoContentEventStream"
+	HTTPETag                 Key = "HTTPETag"
+	HTTPETagStrong Key = "HTTPETagStrong"
+	//requires strong media types string
+	HTTPETagStrongFor Key = "HTTPETagStrongFor"
+	HTTPLink          Key = "HTTPLink"
 
 	//Errors
 	//400
@@ -104,11 +107,11 @@ const (
 	//requires supported mediatypes.Types
 	HTTPErrorNotAcceptableAvailable Key = "HTTPErrorNotAcceptableAvailable"
 	//412
-	HTTPErrorPrecondition                  Key = "HTTPErrorPrecondition"
 	HTTPErrorPreconditionFailedDescription Key = "HTTPErrorPreconditionFailedDescription"
 	//413
-	//requires max content size fmt string
 	HTTPErrorContentTooLargeDescription Key = "HTTPErrorContentTooLargeDescription"
+	//requires max content size fmt string
+	HTTPErrorContentTooLargeMaxSize Key = "HTTPErrorContentTooLargeMaxSize"
 	//415
 	HTTPErrorUnsupportedMediaType                Key = "HTTPErrorUnsupportedMediaType"
 	HTTPErrorUnsupportedMediaTypeMetaDescription Key = "HTTPErrorUnsupportedMediaTypeMetaDescription"
@@ -196,6 +199,8 @@ const (
 
 	//create
 	TextsCreateFlashSuccess Key = "TextsCreateFlashSuccess"
+	TextsCreateError        Key = "TextsCreateError"
+	TextsCreateRenderError  Key = "TextsCreateRenderError"
 
 	//item
 	TextsItemDescription Key = "TextsItemDescription"
@@ -239,13 +244,15 @@ const (
 	//link to Item, tell user to check item, requires Text.ID int64
 	TextsEditFormErrorLabelLink Key = "TextsEditFormErrorLabelLink"
 	//precondition/conflict
-	TextsEditFormPreconditionBefore Key = "TextsEditFormPreconditionBefore"
+	TextsEditFormPrecondition       Key = "TextsEditFormPrecondition"
 	TextsEditFormPreconditionAnchor Key = "TextsEditFormPreconditionAnchor"
-	TextsEditFormPreconditionAfter  Key = "TextsEditFormPreconditionAfter"
 	TextsEditFormActionOverwrite    Key = "TextsEditFormActionOverwrite"
 
 	//update
 	TextsUpdateFlashSuccess Key = "TextsUpdateFlashSuccess"
+	TextsUpdateError        Key = "TextsUpdateError"
+	TextsUpdateRenderError  Key = "TextsUpdateRenderError"
+	TextsUpdateNotFound     Key = "TextsUpdateNotFound"
 	//api-client
 	TextsUpdatePreconditionRequired Key = "TextsUpdatePreconditionRequired"
 	//api-client
@@ -263,8 +270,7 @@ const (
 	//requires Text.Name string
 
 	//delete
-	//requires Text.Name string
-	TextsDeleteFlashSuccess Key = "TextsDeleteFlashSuccess"
+	TextsDeleteSuccess Key = "TextsDeleteSuccess"
 	//api-client
 	TextsDeletePreconditionFailed Key = "TextsDeletePreconditionFailed"
 	//api-client
@@ -289,15 +295,18 @@ const (
 	SuggestionsAction              Key = "SuggestionsAction"
 	SuggestionsError               Key = "SuggestionsError"
 	SuggestionsFilterTextError     Key = "SuggestionsFilterTextError"
-	SuggestionsFilterTextNotFound  Key = "SuggestionsFilterTextNotFound"
-	//requires no params since always String
-	SuggestionsFilterTextWrongType Key = "SuggestionsFilterTextWrongType"
-	//requires expected, actual int64
-	SuggestionsFilterTextMinimum              Key = "SuggestionsFilterTextMinimum"
+	SuggestionsFilterTextNotFound             Key = "SuggestionsFilterTextNotFound"
+	SuggestionsFilterSourceInvalid            Key = "SuggestionsFilterSourceInvalid"
 	SuggestionsFilterTextProcessingFailed     Key = "SuggestionsFilterTextProcessingFailed"
 	SuggestionsFilterTextProcessingIncomplete Key = "SuggestionsFilterTextProcessingIncomplete"
 	SuggestionsBackToLast                     Key = "SuggestionsBackToLast"
 	SuggestionsNoTexts                        Key = "SuggestionsNoTexts"
+	SuggestionsLimitError                     Key = "SuggestionsLimitError"
+	SuggestionsLimitWrongType                 Key = "SuggestionsLimitWrongType"
+	//requires min, actual int64
+	SuggestionsLimitMinimum Key = "SuggestionsLimitMinimum"
+	//requires max, actual int64
+	SuggestionsLimitMaximum Key = "SuggestionsLimitMaximum"
 
 	//---
 	//Home
@@ -317,6 +326,7 @@ const (
 	DocsRelsDeleteFormMetaDescription Key = "DocsRelsDeleteFormMetaDescription"
 
 	//Problems
+	DocsProblemGenericDescription      Key = "DocsProblemGenericDescription"
 	DocsProblemValidationDescription   Key = "DocsProblemValidationDescription"
 	DocsProblemTitleDescription        Key = "DocsProblemTitleDescription"
 	DocsProblemsFieldErrorsTitle       Key = "DocsProblemsFieldErrorsTitle"
@@ -330,12 +340,6 @@ const (
 	DocsProblemsFieldErrorParamsDescription Key = "DocsProblemsFieldErrorParamsDescription"
 	DocsProblemsFieldErrorReasonTitle       Key = "DocsProblemsFieldErrorReasonTitle"
 	DocsProblemsFieldErrorReasonDescription Key = "DocsProblemsFieldErrorReasonDescription"
-
-	//specifications
-	DocsSpecsExampleTextName     Key = "DocsSpecsExampleTextName"
-	DocsSpecsExampleTextFilename Key = "DocsSpecsExampleTextFilename"
-	DocsSpecsExampleLangTag      Key = "DocsSpecsExampleLangTag"
-	DocsSpecsExampleOtherLangTag Key = "DocsSpecsExampleOtherLangTag"
 
 	//HTML/Markdown (service-doc)
 	DocsDocLinkrelsTitle Key = "DocsDocLinkrelsTitle"
@@ -374,12 +378,21 @@ const (
 	DocsDocTextsItemRelStatus             Key = "DocsDocTextsItemRelStatus"
 	DocsDocTextsItemRelEditForm           Key = "DocsDocTextsItemRelEditForm"
 	DocsDocTextsItemRelDeleteForm         Key = "DocsDocTextsItemRelDeleteForm"
+	DocsDocTextsItemRelSearch             Key = "DocsDocTextsItemRelSearch"
 	DocsDocTextsEditFormRelItem           Key = "DocsDocTextsEditFormRelItem"
 	DocsDocTextsDeleteFormRelItem         Key = "DocsDocTextsDeleteFormRelItem"
 	DocsDocTextsEnclosureRelItem          Key = "DocsDocTextsEnclosureRelItem"
 	DocsDocTextsStatusRelItem             Key = "DocsDocTextsStatusRelItem"
 	DocsDocMethods                        Key = "DocsDocMethods"
 	DocsDocPathParamsTitle                Key = "DocsDocPathParamsTitle"
+	DocsDocQueryParamsTitle               Key = "DocsDocQueryParamsTitle"
+	DocsQuerySuggestionsText              Key = "DocsQuerySuggestionsText"
+	DocsQuerySuggestionsSource            Key = "DocsQuerySuggestionsSource"
+	DocsQuerySuggestionsLimit             Key = "DocsQuerySuggestionsLimit"
+	DocsQuerySuggestionsNext              Key = "DocsQuerySuggestionsNext"
+	DocsQueryTextsFileDownload            Key = "DocsQueryTextsFileDownload"
+	DocsQueryTextsCreateFormText          Key = "DocsQueryTextsCreateFormText"
+	DocsSuggestionsConflictDescription    Key = "DocsSuggestionsConflictDescription"
 	DocsDocOperationsTitle                Key = "DocsDocOperationsTitle"
 	DocsDocCacheControl                   Key = "DocsDocCacheControl"
 	DocsDocSchema                         Key = "DocsDocSchema"
@@ -416,4 +429,8 @@ const (
 	DocsConstraintsEncoding     Key = "DocsConstraintsEncoding"
 	DocsConstraintsSafeFilename Key = "DocsConstraintsSafeFilename"
 	DocsConstraintsSha256Hex    Key = "DocsConstraintsSha256Hex"
+	//requires format string
+	DocsConstraintsFormat Key = "DocsConstraintsFormat"
+	//requires formatted default value string
+	DocsConstraintsDefault Key = "DocsConstraintsDefault"
 )

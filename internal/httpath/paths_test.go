@@ -154,3 +154,51 @@ func TestLiteralSegmentValidation(t *testing.T) {
 		t.Errorf(`baseTmpl.Expand(42) = (%q, %v), want ("/texts/42", nil)`, p, err)
 	}
 }
+
+func TestMatch(t *testing.T) {
+	t.Run("Path.Match", func(t *testing.T) {
+		p := MustPath("/texts")
+		if params, ok := p.Match("/texts"); !ok || len(params) != 0 {
+			t.Errorf(`p.Match("/texts") = (%v, %v), want (nil/empty, true)`, params, ok)
+		}
+		if _, ok := p.Match("/other"); ok {
+			t.Errorf(`p.Match("/other") = true, want false`)
+		}
+		if _, ok := p.Match("/texts/123"); ok {
+			t.Errorf(`p.Match("/texts/123") = true, want false`)
+		}
+		if _, ok := (Path{}).Match(""); ok {
+			t.Errorf(`zero Path.Match("") = true, want false`)
+		}
+		if _, ok := (Path{}).Match("/texts"); ok {
+			t.Errorf(`zero Path.Match("/texts") = true, want false`)
+		}
+	})
+
+	t.Run("PathTemplate.Match", func(t *testing.T) {
+		tmpl := MustPathTemplate("/texts/{textID}")
+		params, ok := tmpl.Match("/texts/123")
+		if !ok || params["textID"] != "123" || len(params) != 1 {
+			t.Errorf(`tmpl.Match("/texts/123") = (%v, %v), want (map[textID:123], true)`, params, ok)
+		}
+
+		for _, bad := range []string{"/other/123", "/texts", "/texts/123/file", "texts/123", "", "/texts/"} {
+			if gotParams, ok := tmpl.Match(bad); ok {
+				t.Errorf("tmpl.Match(%q) = (%v, true), want false", bad, gotParams)
+			}
+		}
+
+		multi := MustPathTemplate("/a/{x}/b/{y}")
+		params, ok = multi.Match("/a/hello/b/world")
+		if !ok || params["x"] != "hello" || params["y"] != "world" || len(params) != 2 {
+			t.Errorf(`multi.Match("/a/hello/b/world") = (%v, %v), want (x:hello, y:world, true)`, params, ok)
+		}
+		if _, ok := multi.Match("/a/hello/c/world"); ok {
+			t.Errorf(`multi.Match("/a/hello/c/world") = true, want false`)
+		}
+
+		if _, ok := (PathTemplate{}).Match("/texts/123"); ok {
+			t.Errorf(`zero PathTemplate.Match("/texts/123") = true, want false`)
+		}
+	})
+}

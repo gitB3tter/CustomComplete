@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"customcomplete/internal/cache"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/logging"
 	"customcomplete/internal/mediatypes"
@@ -25,7 +26,7 @@ func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int
 		hasBody := r.ContentLength != 0 || len(r.TransferEncoding) > 0
 		if len(accepted) == 0 || maxBodySize == 0 {
 			if hasBody {
-				BodyNotAllowed(w, r, langTag)
+				BodyNotAllowed(w, r)
 				return
 			}
 			r.Body = http.NoBody
@@ -43,12 +44,7 @@ func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 
 		contentType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil {
-			UnsupportedMediatype(w, r, linkHome, contentType, accepted)
-			return
-		}
-
-		if hasBody && !accepted.Supports(contentType) {
+		if err != nil || !accepted.Supports(contentType) {
 			UnsupportedMediatype(w, r, linkHome, contentType, accepted)
 			return
 		}
@@ -136,7 +132,7 @@ func Recover(next http.Handler) http.Handler {
 			)
 
 			if !rw.written {
-				SetDontCache(rw.Header())
+				rw.Header().Set("Cache-Control", cache.NoStore.String())
 				http.Error(rw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			}
 		}()

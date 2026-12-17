@@ -1,7 +1,5 @@
-{{define "body"}}<main>
-    <h1>{{.Base.Title}}</h1>
-    <p>
-        {{if .Message}}{{.Message}} {{end}}<a href="{{.Location}}">{{.LocationLabel}}</a>.
-    </p>
-</main>
+{{define "body"}}
+<p>
+    {{if .Message}}{{.Message}} {{end}}<a href="{{.Location}}">{{.LocationLabel}}</a>.
+</p>
 {{end}}

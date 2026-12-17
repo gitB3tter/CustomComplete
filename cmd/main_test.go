@@ -97,12 +97,24 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 		t.Errorf("get basetemplates: %v", err)
 	}
 
+	metaHome, err := home.Meta()
+	if err != nil {
+		t.Fatalf("home meta: %v", err)
+	}
+	metaTexts, err := texts.Meta()
+	if err != nil {
+		t.Fatalf("texts meta: %v", err)
+	}
 	metaSuggestions, err := suggestions.Meta()
 	if err != nil {
 		t.Fatalf("suggestions meta: %v", err)
 	}
+	mergedMeta, err := meta.MergeMeta(meta.Config{RootPath: routes.RootPath, SpecsPath: routes.DocsSpecsPath}, metaHome, metaTexts, metaSuggestions)
+	if err != nil {
+		t.Fatalf("merge meta: %v", err)
+	}
 
-	handler, err := suggestions.NewHandler(read, baseTemplates, metaSuggestions)
+	handler, err := suggestions.NewHandler(read, baseTemplates, mergedMeta)
 	if err != nil {
 		t.Fatalf("suggestions handler: %v", err)
 	}
@@ -203,11 +215,7 @@ func TestMainMuxVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("suggestions meta: %v", err)
 	}
-	metaDocs, err := docs.Meta()
-	if err != nil {
-		t.Fatalf("docs meta: %v", err)
-	}
-	mergedMeta, err := meta.MergeMeta(metaHome, metaTexts, metaSuggestions, metaDocs)
+	mergedMeta, err := meta.MergeMeta(meta.Config{RootPath: routes.RootPath, SpecsPath: routes.DocsSpecsPath}, metaHome, metaTexts, metaSuggestions)
 	if err != nil {
 		t.Fatalf("merge meta: %v", err)
 	}
@@ -270,13 +278,24 @@ func TestMainMuxVerify(t *testing.T) {
 	if rootRec.Code != http.StatusOK {
 		t.Fatalf("GET / status = %d, want %d", rootRec.Code, http.StatusOK)
 	}
+	rootBody := rootRec.Body.String()
+	if count := strings.Count(rootBody, "<main"); count != 1 {
+		t.Errorf("GET / HTML has %d <main> elements, want 1", count)
+	}
+	if count := strings.Count(rootBody, "<h1"); count != 1 {
+		t.Errorf("GET / HTML has %d <h1> elements, want 1", count)
+	}
 	linkHeader := rootRec.Header().Get("Link")
 	for _, want := range []string{
+		`</texts>; rel="related"`,
 		`</docs>; rel="service-doc"`,
 		`</docs/specs>; rel="service-desc"; type="application/vnd.oai.openapi+json"`,
 	} {
 		if !strings.Contains(linkHeader, want) {
 			t.Errorf("GET / Link header = %q, missing %q", linkHeader, want)
 		}
+	}
+	if strings.Contains(linkHeader, `rel="collection"`) {
+		t.Errorf("GET / Link header = %q, unexpectedly contains rel=\"collection\"", linkHeader)
 	}
 }

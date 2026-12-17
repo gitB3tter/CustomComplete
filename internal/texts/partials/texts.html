@@ -22,36 +22,12 @@
             .WordCountFmt}} {{end}}
         </p>
         <p>
-            <a href="/texts/{{.ID}}/file?download=1" type="text/plain; charset=utf-8" download="{{.FileName}}.txt">
+            <a href="/texts/{{.ID}}/file?download" type="text/plain; charset=utf-8" download="{{.FileName}}.txt">
                 {{T "CommonActionDownload"}}
             </a>
         </p>
     </div>
 </div>
-{{end}}
-
-
-{{define "texts_errors"}}
-{{with .name}}
-<li>
-    <a href="#name">{{.}}</a>
-</li>
-{{end}}
-{{with .source}}
-<li>
-    <a href="#source">{{.}}</a>
-</li>
-{{end}}
-{{with .text}}
-<li>
-    <a href="#text">{{.}}</a>
-</li>
-{{end}}
-{{with .file}}
-<li>
-    <a href="#file">{{.}}</a>
-</li>
-{{end}}
 {{end}}
 
 
@@ -67,7 +43,7 @@
     <div id="name-error">
         <p class="error-message" data-default-message='{{T "TextsFieldNameRequired"}}'>
             <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
-            {{with .Errors.name}}
+            {{with .Base.Errors.For "name"}}
             {{.}}
             {{else}}
             {{T "TextsFieldNameRequired"}}
@@ -76,9 +52,9 @@
     </div>
     <!-- html-validate-disable no-dup-attr-->
     <input type="text" style="--chars:50" name="name" {{with .Name}}value="{{.}}" {{end}}
-        data-max-code-points="{{.NameMaxCodePoints}}" id="name" required data-rules="not-blank"
+        data-max-code-points="{{.NameMaxCodePoints}}" id="name" required data-not-blank
         data-max-code-points-error="{{T `TextsFieldNameMaxCodePoints`}}" aria-describedby="name-error name-hint" {{if
-        .Errors.name}}aria-invalid="true" {{end}} autocomplete="on">
+        .Base.Errors.For `name`}}aria-invalid="true" {{end}} autocomplete="on">
 </div>
 {{end}}
 
@@ -94,7 +70,7 @@
         <div id="text-error">
             <p class="error-message" data-default-message='{{T "TextsFieldTextMissing"}}'>
                 <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
-                {{with .Errors.text}}
+                {{with .Base.Errors.For "text"}}
                 {{.}}
                 {{else}}
                 {{T "TextsFieldTextMissing"}}
@@ -107,8 +83,8 @@
             <!-- html-validate-disable no-dup-attr-->
             <textarea name="text" spellcheck="false" aria-required="true" data-minwords="2"
                 data-minwords-error="{{T `TextsFieldTextMinWords` .WordMin}}" id="text"
-                aria-describedby="text-error text-hint text-info" {{if .Errors.text}}aria-invalid="true" {{end}}
-                autocomplete="on">{{.Text}}</textarea>
+                aria-describedby="text-error text-hint text-info" {{if .Base.Errors.For `text`}}aria-invalid="true"
+                {{end}} autocomplete="on">{{.Text}}</textarea>
             <!-- html-validate-enable no-dup-attr-->
             <div id="text-info">
                 <div>
@@ -134,7 +110,7 @@
         <div id="file-error">
             <p class="error-message" data-default-message='{{T "TextsFieldFileMissing"}}'>
                 <span class="visually-hidden">{{T "CommonErrorMessagePrefixSR"}}:</span>
-                {{with .Errors.file}}
+                {{with .Base.Errors.For "file"}}
                 {{.}}
                 {{else}}
                 {{T "TextsFieldFileMissing"}}
@@ -144,7 +120,7 @@
         <input type="file" name="file" id="file" accept=".txt, text/plain" data-max-bytes="{{.FilesizeLimit}}"
             data-max-bytes-error="{{T `TextsFieldFileMaxBytes` .FilesizeLimitMB}}"
             data-not-txt-error="{{T `TextsFieldFileInvalidTXT`}}" aria-required="true" data-encoding="utf-8"
-            aria-describedby="file-error file-hint" {{if .Errors.file}}aria-invalid="true" {{end}}>
+            aria-describedby="file-error file-hint" {{if .Base.Errors.For `file`}}aria-invalid="true" {{end}}>
     </div>
 </div>
 {{end}}

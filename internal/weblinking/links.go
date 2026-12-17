@@ -231,10 +231,10 @@ type linkTargetObject struct {
 // slice of Links that can be output both in Link Header aswell as as linkset body
 type Links []Link
 
-func (links Links) Filter(rel Rel) Links {
+func (links Links) Filter(rels ...Rel) Links {
 	out := make(Links, 0, len(links))
 	for _, link := range links {
-		if link.rel == rel {
+		if slices.Contains(rels, link.rel) {
 			out = append(out, link)
 		}
 	}

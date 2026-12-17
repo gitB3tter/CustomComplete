@@ -43,14 +43,4 @@ func TestFieldErrorSchema(t *testing.T) {
 			t.Errorf("params schema missing param: %q", p)
 		}
 	}
-
-	ruleProp, ok := paramsProp.Properties[string(Rule)]
-	if !ok {
-		t.Fatalf(`params schema does not contain %q property`, Rule)
-	}
-	for _, r := range allRules {
-		if !slices.Contains(ruleProp.Enum, any(r)) {
-			t.Errorf("rule enum missing rule: %q", r)
-		}
-	}
 }

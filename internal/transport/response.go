@@ -2,14 +2,16 @@ package transport
 
 import (
 	"context"
+	"customcomplete/internal/cache"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
+	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
+	"encoding/json"
 	"fmt"
-	"log"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -78,6 +80,14 @@ func NegotiateOr406(w http.ResponseWriter, r *http.Request, escape weblinking.Li
 		return mediatypes.Type{}, false
 	}
 	return match, true
+}
+
+func NegotiateMeta(w http.ResponseWriter, r *http.Request, m meta.Meta, pattern httpath.Pattern) (language.Tag, mediatypes.Type, weblinking.Link, bool) {
+	langTag := i18n.LangTagFromContext(r.Context())
+	escape := m.Escape(pattern, langTag)
+	res := m.MustResource(pattern)
+	responseType, ok := NegotiateOr406(w, r, escape, res.Get().ResponseTypes())
+	return langTag, responseType, escape, ok
 }
 
 func NegotiateOrFallback(r *http.Request, supported mediatypes.Types) mediatypes.Type {
@@ -160,23 +170,10 @@ func IsFullDocumentNavigation(r *http.Request) bool {
 }
 
 func SetErrorHeaders(header http.Header) {
-	SetDontCache(header)
+	header.Set("Cache-Control", cache.NoStore.String())
+	header.Del("ETag")
 	AddVaryOnce(header, "Accept")
 	AddVaryOnce(header, "Accept-Language")
-}
-
-func InternalError(w http.ResponseWriter, r *http.Request, err error, escape weblinking.Link) {
-	slog.WarnContext(r.Context(), "Internal Error", slog.Any("error", err.Error()))
-
-	T := i18n.TranslateFuncFromContext(r.Context())
-
-	writeError(w, r,
-		http.StatusInternalServerError,
-		escape,
-		fmt.Sprintf("%s. %s", T(i18n.CommonErrorService), T(i18n.HTTPErrorInternalServerErrorTryAgain)),
-		func(langTag language.Tag) ([]byte, error) {
-			return ui.InternalServerErrorHTML(langTag, escape)
-		})
 }
 
 // requires negotiated type to be html
@@ -192,7 +189,7 @@ func SeeOther(w http.ResponseWriter, r *http.Request, location httpath.Path, mes
 
 	body, err = ui.SeeOtherHTML(langtag, message, location)
 	if err != nil {
-		log.Println("failed to buffer template 303")
+		slog.ErrorContext(r.Context(), "failed to buffer template 303", slog.Any("error", err))
 		http.Redirect(w, r, location.String(), http.StatusSeeOther)
 		return
 	}
@@ -201,12 +198,59 @@ func SeeOther(w http.ResponseWriter, r *http.Request, location httpath.Path, mes
 }
 
 func BadRequest(w http.ResponseWriter, r *http.Request, detail string, escape weblinking.Link) {
-	writeError(w, r,
+	WriteError(w, r,
 		http.StatusBadRequest,
-		escape,
-		detail,
+		ProblemGeneric(detail),
+		weblinking.Links{escape},
 		func(langTag language.Tag) ([]byte, error) {
 			return ui.BadRequestHTML(langTag, escape, detail)
+		})
+}
+
+func BodyNotAllowed(w http.ResponseWriter, r *http.Request) {
+	langTag := i18n.LangTagFromContext(r.Context())
+	escapeHome := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(i18n.Translate(langTag, i18n.NavigationHome))
+
+	WriteError(w, r,
+		http.StatusBadRequest,
+		ProblemGeneric(i18n.Translate(langTag, i18n.HTTPErrorRequestBodyNotAllowed)),
+		weblinking.Links{escapeHome},
+		func(langTag language.Tag) ([]byte, error) {
+			return ui.RequestBodyNotAllowedHTML(langTag, escapeHome)
+		})
+}
+
+func NotFound(w http.ResponseWriter, r *http.Request, escape weblinking.Link) {
+	T := i18n.TranslateFuncFromContext(r.Context())
+	WriteError(w, r,
+		http.StatusNotFound,
+		ProblemGeneric(T(i18n.HTTPErrorNotFound)+". "+T(i18n.HTTPErrorNotFoundDescription)),
+		weblinking.Links{escape},
+		func(langTag language.Tag) ([]byte, error) {
+			return ui.NotFoundHTML(langTag, escape)
+		})
+}
+
+func NotAcceptable(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatypes.Types) {
+	T := i18n.TranslateFuncFromContext(r.Context())
+	WriteError(w, r,
+		http.StatusNotAcceptable,
+		ProblemGeneric(T(i18n.HTTPErrorNotAcceptableDescription)+" "+T(i18n.HTTPErrorNotAcceptableAvailable, supported)),
+		weblinking.Links{escape},
+		func(langTag language.Tag) ([]byte, error) {
+			return ui.NotAcceptableHTML(langTag, escape, supported)
+		})
+}
+
+func ContentTooLarge(w http.ResponseWriter, r *http.Request, limiFmt string, escape weblinking.Link) {
+	T := i18n.TranslateFuncFromContext(r.Context())
+
+	WriteError(w, r,
+		http.StatusRequestEntityTooLarge,
+		ProblemGeneric(T(i18n.HTTPErrorContentTooLargeDescription)+" "+T(i18n.HTTPErrorContentTooLargeMaxSize, limiFmt)),
+		weblinking.Links{escape},
+		func(langTag language.Tag) ([]byte, error) {
+			return ui.ContentTooLargeHTML(langTag, limiFmt, escape)
 		})
 }
 
@@ -215,107 +259,85 @@ func UnsupportedMediatype(w http.ResponseWriter, r *http.Request, escape weblink
 	case http.MethodPost:
 		w.Header().Set("Accept-Post", supported.String())
 	case http.MethodPatch:
-		w.Header().Add("Accept-Patch", supported.String())
+		w.Header().Set("Accept-Patch", supported.String())
 	}
-
-	SetDontCache(w.Header())
-
-	responsetype := ResolveErrorContentType(r)
-
-	w.Header().Set("Content-Type", responsetype.String())
 
 	T := i18n.TranslateFuncFromContext(r.Context())
 
-	writeError(w, r,
+	WriteError(w, r,
 		http.StatusUnsupportedMediaType,
-		escape,
-		T(i18n.HTTPErrorUnsupportedMediaTypeDescription, sent, supported),
+		ProblemGeneric(T(i18n.HTTPErrorUnsupportedMediaTypeDescription, sent, supported)),
+		weblinking.Links{escape},
 		func(langTag language.Tag) ([]byte, error) {
 			return ui.UnsupportedMediaTypeHTML(langTag, escape, sent, supported)
 		})
 }
 
-func NotAcceptable(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatypes.Types) {
+func InternalError(w http.ResponseWriter, r *http.Request, err error, escape weblinking.Link) {
+	slog.WarnContext(r.Context(), "Internal Error", slog.Any("error", err.Error()))
+
 	T := i18n.TranslateFuncFromContext(r.Context())
-	writeError(w, r,
-		http.StatusNotAcceptable,
-		escape,
-		T(i18n.HTTPErrorNotAcceptableDescription)+" "+T(i18n.HTTPErrorNotAcceptableAvailable, supported),
+
+	WriteError(w, r,
+		http.StatusInternalServerError,
+		ProblemGeneric(T(i18n.CommonErrorService)+". "+T(i18n.HTTPErrorInternalServerErrorTryAgain)),
+		weblinking.Links{escape},
 		func(langTag language.Tag) ([]byte, error) {
-			return ui.NotAcceptableHTML(langTag, escape, supported)
+			return ui.InternalServerErrorHTML(langTag, escape)
 		})
 }
 
-func NotFound(w http.ResponseWriter, r *http.Request, escape weblinking.Link) {
-	T := i18n.TranslateFuncFromContext(r.Context())
-	writeError(w, r,
-		http.StatusNotFound,
-		escape,
-		T(i18n.HTTPErrorNotFound)+"\n"+T(i18n.HTTPErrorNotFoundDescription),
-		func(langTag language.Tag) ([]byte, error) {
-			return ui.NotFoundHTML(langTag, escape)
-		})
-}
-
-func ContentTooLarge(w http.ResponseWriter, r *http.Request, limiFmt string, escape weblinking.Link) {
-	T := i18n.TranslateFuncFromContext(r.Context())
-
-	writeError(w, r,
-		http.StatusRequestEntityTooLarge,
-		escape,
-		T(i18n.HTTPErrorContentTooLargeDescription, limiFmt),
-		func(langTag language.Tag) ([]byte, error) {
-			return ui.ContentTooLargeHTML(langTag, limiFmt, escape)
-		})
-}
-
-func BodyNotAllowed(w http.ResponseWriter, r *http.Request, langTag language.Tag) {
-	T := i18n.TranslateFuncFromContext(r.Context())
-
-	escapeHome := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome))
-
-	writeError(w, r,
-		http.StatusBadRequest,
-		escapeHome,
-		T(i18n.HTTPErrorRequestBodyNotAllowed),
-		func(langTag language.Tag) ([]byte, error) {
-			return ui.RequestBodyNotAllowedHTML(langTag, escapeHome)
-		})
-}
-
-func writeError(
+// WriteError negotiates an error response (HTML, ProblemJSON/JSON, or TextPlain)
+// and writes headers and body. htmlFn must be non-nil.
+func WriteError(
 	w http.ResponseWriter,
 	r *http.Request,
 	status int,
-	escape weblinking.Link,
-	detail string,
+	problem Problem,
+	links weblinking.Links,
 	htmlFn func(language.Tag) ([]byte, error),
 ) {
 	ctx := r.Context()
 	langTag := i18n.LangTagFromContext(ctx)
 	responseType := ResolveErrorContentType(r)
 
-	h := w.Header()
-	SetErrorHeaders(h)
-	if !escape.IsZero() {
-		h.Add("Link", escape.String())
-	}
-
-	var body []byte
-	var err error
+	var (
+		body []byte
+		err  error
+	)
 	switch responseType {
 	case mediatypes.HTML:
 		body, err = htmlFn(langTag)
 	case mediatypes.ProblemJSON, mediatypes.JSON:
-		body, err = ProblemGeneric(detail)
+		body, err = json.Marshal(problem)
 	default:
 		responseType = mediatypes.TextPlain
-		body = []byte(detail)
+		body = []byte(problem.PlainText(status, langTag))
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to render error response", slog.Int("status", status), slog.Any("err", err))
-		http.Error(w, detail, status)
+		w.Header().Del("Link")
+		SetErrorHeaders(w.Header())
+		http.Error(w, problem.PlainText(status, langTag), status)
 		return
+	}
+
+	outLinks := make(weblinking.Links, 0, len(links)+1)
+	for _, l := range links {
+		if !l.IsZero() {
+			outLinks = append(outLinks, l)
+		}
+	}
+	if responseType == mediatypes.ProblemJSON || responseType == mediatypes.JSON {
+		outLinks = append(outLinks, problem.DescribedBy(langTag))
+	}
+
+	h := w.Header()
+	SetErrorHeaders(h)
+	if len(outLinks) > 0 {
+		h.Set("Link", outLinks.String())
+	} else {
+		h.Del("Link")
 	}
 
 	Write(ctx, w, body, responseType, status)
@@ -325,12 +347,12 @@ func Write(ctx context.Context, w http.ResponseWriter, output []byte, responseTy
 	w.Header().Set("Content-Type", responseType.String())
 	w.Header().Set("Content-Length", strconv.Itoa(len(output)))
 	w.WriteHeader(status)
-	if _, err := w.Write(output); err != nil {
+	if _, err := w.Write(output); err != nil && err != http.ErrBodyNotAllowed {
 		slog.WarnContext(ctx, "could not write")
 	}
 }
 
-func WriteNoBody(ctx context.Context, w http.ResponseWriter, status int) {
+func WriteNoBody(w http.ResponseWriter, status int) {
 	w.Header().Del("Content-Type")
 	w.Header().Del("Content-Language")
 	w.WriteHeader(status)

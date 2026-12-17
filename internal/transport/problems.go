@@ -1,35 +1,25 @@
 package transport
 
 import (
-	"context"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
+	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
-	"encoding/json"
-	"fmt"
+	"customcomplete/internal/weblinking"
+	"net/http"
+	"strings"
 
 	"golang.org/x/text/language"
 )
 
-// RFC 9457 Problem Details
+// RFC 9457 Problem Details (+ optional field-errors extension)
 type Problem struct {
 	Type   httpath.Path `json:"type,omitzero"`
 	Title  string       `json:"title,omitempty"`
 	Detail string       `json:"detail,omitempty"`
-}
-
-// Extension
-
-type Validation struct {
-	Problem
-	Errors errs.Fields `json:"errors,omitempty"`
-}
-
-type Conflict struct {
-	Problem
-	Errors errs.Fields `json:"errors,omitempty"`
+	Errors errs.Fields  `json:"errors,omitempty"`
 }
 
 var (
@@ -55,7 +45,7 @@ func ProblemsErrorsSchema(langTag language.Tag) schema.Root {
 		required,
 	).WithOptional(map[string]schema.Schema{
 		"detail": schema.New(schema.String),
-	}).WithTitle(T(i18n.NavigationDocsProblemsErrors))
+	}).WithMeta(T(i18n.NavigationDocsProblemsErrors), T(i18n.DocsProblemValidationDescription))
 }
 
 func ProblemGenericSchema(langTag language.Tag) schema.Root {
@@ -67,34 +57,82 @@ func ProblemGenericSchema(langTag language.Tag) schema.Root {
 	return schema.NewRoot(
 		ProblemGenericPath,
 		required,
-	).WithTitle(i18n.Translate(langTag, i18n.NavigationDocsProblemsGeneric))
+	).WithMeta(
+		i18n.Translate(langTag, i18n.NavigationDocsProblemsGeneric),
+		i18n.Translate(langTag, i18n.DocsProblemGenericDescription),
+	)
 }
 
-func ProblemFieldError(ctx context.Context, errsField errs.Fields, detail string) ([]byte, error) {
-	T := i18n.TranslateFuncFromContext(ctx)
-	problem := Validation{
-		Problem: Problem{
-			Type:   ProblemErrorsPath,
-			Title:  T(i18n.CommonErrorSummaryTitle),
-			Detail: detail,
-		},
-		Errors: errsField,
-	}
-
-	body, err := json.Marshal(problem)
-	if err != nil {
-		return nil, fmt.Errorf("Could not marshall field error problem json: %w", err)
-	}
-	return body, nil
-}
-
-func ProblemGeneric(detail string) ([]byte, error) {
-	problem := Problem{
+// ProblemGeneric constructs a generic RFC 9457 Problem Details value.
+func ProblemGeneric(detail string) Problem {
+	return Problem{
 		Detail: detail,
 	}
-	body, err := json.Marshal(problem)
-	if err != nil {
-		return nil, fmt.Errorf("Could not marshall problem json. detail: %s, error: %w", problem.Detail, err)
+}
+
+// ProblemFieldError constructs a validation/conflict Problem Details value for field errors.
+func ProblemFieldError(langTag language.Tag, errsField errs.Fields, detail string) Problem {
+	return Problem{
+		Type:   ProblemErrorsPath,
+		Title:  i18n.Translate(langTag, i18n.CommonErrorSummaryTitle),
+		Detail: detail,
+		Errors: errsField,
 	}
-	return body, nil
+}
+
+// SchemaPath returns the JSON Schema path describing p.
+func (p Problem) SchemaPath() httpath.Path {
+	if !p.Type.IsZero() {
+		return p.Type
+	}
+	return ProblemGenericPath
+}
+
+// DescribedBy returns the RFC 8288 describedby link for p's JSON Schema.
+func (p Problem) DescribedBy(langTag language.Tag) weblinking.Link {
+	return weblinking.New(weblinking.DescribedBy, p.SchemaPath().URL()).
+		WithTitle(i18n.Translate(langTag, i18n.NavigationDocsSchemas)).
+		WithType(mediatypes.SchemaJSON)
+}
+
+// String formats the non-empty problem fields as newline-separated text.
+func (p Problem) String() string {
+	var parts []string
+	if p.Title != "" {
+		parts = append(parts, p.Title)
+	}
+	if p.Detail != "" {
+		parts = append(parts, p.Detail)
+	}
+	if len(p.Errors) > 0 {
+		parts = append(parts, p.Errors.String())
+	}
+	return strings.Join(parts, "\n")
+}
+
+// PlainText formats p for text/plain responses, ensuring a localized heading is present.
+func (p Problem) PlainText(status int, langTag language.Tag) string {
+	body := p.String()
+	if p.Title != "" {
+		return body
+	}
+	heading := i18n.Translate(langTag, i18n.CommonErrorSummaryTitle)
+	if status >= http.StatusInternalServerError {
+		heading = i18n.Translate(langTag, i18n.CommonErrorService)
+	}
+	if body == "" {
+		return heading
+	}
+	if strings.HasPrefix(body, heading) {
+		return body
+	}
+	return heading + "\n" + body
+}
+
+func ProblemSchemas() map[httpath.Path]schema.RootFunc {
+	return map[httpath.Path]schema.RootFunc{
+		ProblemGenericPath: ProblemGenericSchema,
+		ProblemErrorsPath:  ProblemsErrorsSchema,
+		errs.SchemaPath:    errs.Schema,
+	}
 }

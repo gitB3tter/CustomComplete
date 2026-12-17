@@ -2,13 +2,17 @@ package suggestions
 
 import (
 	"bufio"
+	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
+	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
+	"customcomplete/internal/schema"
 	"customcomplete/internal/store"
 	"customcomplete/internal/textprocessing"
 	"customcomplete/internal/transport"
@@ -21,6 +25,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,15 +38,14 @@ var (
 )
 
 const (
-	limitDefault           = 5
-	limitMax               = 100
-	maxSuggestionsInHeader = 10
+	limitDefault int64 = 5
+	limitMax     int64 = 100
 	// bump for changes that should affect the ETag
 	version = 1
 )
 
-func Meta() (meta.Meta, error) {
-	metaPath, err := meta.NewMetaPath(
+func Meta() (meta.Resources, error) {
+	metaPath, err := meta.NewResource(
 		routes.SuggestionsPath,
 		nil,
 		i18n.T(i18n.NavigationSuggestions),
@@ -52,7 +56,36 @@ func Meta() (meta.Meta, error) {
 				{Type: mediatypes.LinksetJSON},
 				{Type: mediatypes.Linkset},
 			},
-			CacheControl: meta.CacheNoCache,
+			CacheControl: cache.NoCache,
+			QueryParams: []meta.QueryParam{
+				{
+					Name:        "text",
+					Schema:      schema.New(schema.String),
+					Description: i18n.T(i18n.DocsQuerySuggestionsText),
+				},
+				{
+					Name:        "source",
+					Schema:      schema.From(httpath.Path{}),
+					Description: i18n.T(i18n.DocsQuerySuggestionsSource),
+					Accepts:     []httpath.Pattern{routes.TextsItemPattern},
+				},
+				{
+					Name:        "limit",
+					Schema:      schema.New(schema.Integer).WithMinimum(1).WithMaximum(limitMax).WithDefault(limitDefault),
+					Description: i18n.T(i18n.DocsQuerySuggestionsLimit),
+				},
+				{
+					Name:        "next",
+					Schema:      schema.New(schema.String),
+					Description: i18n.T(i18n.DocsQuerySuggestionsNext),
+				},
+			},
+			Errors: map[int]meta.Error{
+				http.StatusConflict: {
+					Schema:      transport.ProblemErrorsPath,
+					Description: i18n.T(i18n.DocsSuggestionsConflictDescription),
+				},
+			},
 		},
 		meta.Links{
 			meta.NewMetaLink(
@@ -61,15 +94,14 @@ func Meta() (meta.Meta, error) {
 				i18n.T(i18n.DocsDocHomeDescription),
 			),
 		},
-		meta.MetaPathConfig{
-			DocPath:  routes.DocsPath.Join("suggestions"),
-			SpecPath: routes.DocsSpecsPath,
+		meta.ResourceConfig{
+			DocPath: routes.DocsPath.Join("suggestions"),
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
-	return meta.Meta{routes.SuggestionsPath: metaPath}, nil
+	return meta.Resources{routes.SuggestionsPath: metaPath}, nil
 }
 
 type handler struct {
@@ -79,7 +111,7 @@ type handler struct {
 }
 
 func (h *handler) Register(mux *transport.Mux) {
-	suggestions := h.meta.MustPath(routes.SuggestionsPath)
+	suggestions := h.meta.MustResource(routes.SuggestionsPath)
 	mux.HandleOptions(suggestions, h.options)
 	mux.HandleGet(suggestions, redirectCanonical(h.suggest))
 }
@@ -94,47 +126,51 @@ func NewHandler(db store.Read, baseTemplates *ui.BaseTemplates, m meta.Meta) (h 
 }
 
 func (h *handler) options(w http.ResponseWriter, r *http.Request) {
-	metaOptions := h.meta.MustOptions(routes.SuggestionsPath, i18n.LangTagFromContext(r.Context()))
-	transport.SetHeaders(w.Header(), metaOptions.Headers())
-	w.Header().Set("Link", metaOptions.Links().String())
-	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+	res := h.meta.Must(routes.SuggestionsPath, i18n.LangTagFromContext(r.Context()), nil)
+	transport.SetHeaders(w.Header(), res.OptionsHeaders())
+	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
 type clientData struct {
 	Text         string
-	FilterTextID string
+	FilterSource string
 	Limit        int64
 }
 
 func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
-	langTag := i18n.LangTagFromContext(r.Context())
-	T := i18n.Func(langTag)
-	metaGet := h.meta.MustGet(routes.SuggestionsPath, langTag)
-	responsetype, ok := transport.NegotiateOr406(w, r,
-		metaGet.Escape(),
-		metaGet.ResponseTypes(),
-	)
+	langTag, responsetype, _, ok := transport.NegotiateMeta(w, r, h.meta, routes.SuggestionsPath)
 	if !ok {
 		return
 	}
-	metaGet = metaGet.WithResponseType(responsetype)
+	T := i18n.Func(langTag)
+	metaGet := h.meta.Must(routes.SuggestionsPath, langTag, nil)
 
 	var suggestions []string
 	var err error
 
+	q := r.URL.Query()
 	clientData := clientData{
-		Text:         r.URL.Query().Get("text"),
-		FilterTextID: r.URL.Query().Get("textID"),
+		Text:         metaGet.QueryString(q, "text"),
+		FilterSource: metaGet.QueryString(q, "source"),
+		Limit:        limitDefault,
 	}
+	title := T(i18n.NavigationSuggestions)
 
-	clientData.Limit, err = strconv.ParseInt(r.URL.Query().Get("limit"), 10, 0)
+	limit, err := metaGet.QueryInt(q, "limit")
 	if err != nil {
-		clientData.Limit = limitDefault
-	} else if clientData.Limit <= 0 {
-		clientData.Limit = limitDefault
-	} else if clientData.Limit > limitMax {
-		clientData.Limit = limitMax
+		errCoded, ok := errors.AsType[*errs.Coded](err)
+		if !ok {
+			_, _, baseText := parseContext(clientData.Text)
+			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
+			return
+		}
+		errField := mapLimitError(langTag, *errCoded)
+		h.respondQueryError(w, r, metaGet, &errField, T(i18n.SuggestionsLimitError), "limit", clientData, title)
+		return
 	}
+	clientData.Limit = limit
+
 	ctx, prefix, baseText := parseContext(clientData.Text)
 
 	// limit + 2 prefix bounds + 1 docID
@@ -143,19 +179,18 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		args = append(args, ctxWord)
 	}
 
-	title := T(i18n.NavigationSuggestions)
-	var etagWeak transport.ETagWeak
+	var etagWeak conditional.ETagWeak
 	var docID *catalog.DocumentID
-	filteredByTextID := len(clientData.FilterTextID) > 0
-	if filteredByTextID {
+	filteredBySource := metaGet.HasQueryParam(q, "source")
+	if filteredBySource {
 		var docName constraints.Label
-		docID, err = h.getDocID(clientData.FilterTextID, langTag)
+		docID, err = parseSource(metaGet, q, langTag)
 		if err == nil {
 			etagWeak, docName, err = h.getETagDoc(*docID, langTag, responsetype)
 		}
 		if err != nil {
 			if errField, ok := errors.AsType[*errs.Field](err); ok {
-				h.respondErrorTextID(w, r, metaGet, errField, clientData, title)
+				h.respondQueryError(w, r, metaGet, errField, T(i18n.SuggestionsFilterTextError), "source", clientData, title)
 				return
 			}
 			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
@@ -169,13 +204,15 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 			return
 		}
-		etagWeak = transport.GetEtagWeak([]byte(state))
+		etagWeak = conditional.GetEtagWeak([]byte(state + "|" + responsetype.String() + "|" + langTag.String()))
 	}
 
-	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
-		transport.SetHeaders(w.Header(), metaGet.Headers())
-		w.Header().Set("ETag", string(etagWeak))
-		w.WriteHeader(http.StatusNotModified)
+	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+		transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
+		w.Header().Set("ETag", conditional.ETag(etagWeak))
+		links, _ := metaGet.Links(mediatypes.Type{}, nil).StringUpTo(weblinking.DefaultMaxHeaderBytes)
+		w.Header().Set("Link", links)
+		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
 
@@ -188,13 +225,13 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 
 	var rows *sql.Rows
 	switch {
-	case prefix == "" && filteredByTextID:
+	case prefix == "" && filteredBySource:
 		rows, err = h.queries.nextWord.doc[len(ctx)].QueryContext(r.Context(), args...)
-	case prefix == "" && !filteredByTextID:
+	case prefix == "" && !filteredBySource:
 		rows, err = h.queries.nextWord.all[len(ctx)].QueryContext(r.Context(), args...)
-	case prefix != "" && filteredByTextID:
+	case prefix != "" && filteredBySource:
 		rows, err = h.queries.autocomplete.doc[len(ctx)].QueryContext(r.Context(), args...)
-	case prefix != "" && !filteredByTextID:
+	case prefix != "" && !filteredBySource:
 		rows, err = h.queries.autocomplete.all[len(ctx)].QueryContext(r.Context(), args...)
 	}
 	if err != nil {
@@ -221,19 +258,15 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	self := weblinking.New(weblinking.Self, routes.SuggestionsPath.URL()).
-		WithQuery(r.URL.Query()).
-		WithTitle(title)
-	altBase := weblinking.New(weblinking.Alternate, routes.SuggestionsPath.URL()).
-		WithQuery(r.URL.Query())
-	links := append(
-		metaGet.Links(nil).Exclude(weblinking.Self, weblinking.Alternate),
-		self,
-	)
-	links = append(links, weblinking.AlternatesFor(altBase, langTag, responsetype, i18n.SupportedLanguages, metaGet.ResponseTypes()...)...)
+	baseLinks := suggestionBaseLinks(metaGet, q, langTag, responsetype, title)
+	links := slices.Clone(baseLinks)
 	suggestionLink := weblinking.New(weblinking.Item, routes.SuggestionsPath.URL())
 	if docID != nil {
-		suggestionLink = suggestionLink.WithQueryVal("textID", strconv.FormatInt(int64(*docID), 10))
+		if sourcePath, err := routes.TextsItemPattern.Expand(map[httpath.PathParam]string{
+			routes.TextIDParam: strconv.FormatInt(int64(*docID), 10),
+		}); err == nil {
+			suggestionLink = suggestionLink.WithQueryVal("source", sourcePath.String())
+		}
 	}
 	for _, suggestion := range suggestions {
 		links = append(
@@ -246,126 +279,156 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	var output []byte
 	switch responsetype {
 	case mediatypes.HTML:
-		output, err = h.bufferHTML(langTag, clientData, suggestions, false, "", pathBack(langTag, baseText, r.URL.Query()), title, false)
+		output, err = h.bufferHTML(langTag, clientData, suggestions, title, nil, ui.Banner{}, links.Exclude(weblinking.Item))
 	case mediatypes.Linkset:
 		output = []byte(links.Linkset())
 	case mediatypes.LinksetJSON:
 		output, err = links.MarshalJSON()
+	default:
+		panic(transport.ErrUnhandledMediaType(responsetype))
 	}
 	if err != nil {
 		transport.InternalError(w, r, err, pathBack(langTag, baseText, r.URL.Query()))
 		return
 	}
-	transport.SetHeaders(w.Header(), metaGet.Headers())
+	transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
+	var linkHeader string
 	if responsetype == mediatypes.HTML {
-		linkHeader, _ := links.StringUpTo(weblinking.DefaultMaxHeaderBytes)
+		linkHeader, _ = links.StringUpTo(weblinking.DefaultMaxHeaderBytes)
+	} else {
+		linkHeader, _ = baseLinks.StringUpTo(weblinking.DefaultMaxHeaderBytes)
+	}
+	if linkHeader != "" {
 		w.Header().Set("Link", linkHeader)
 	}
-	w.Header().Set("ETag", string(etagWeak))
+	w.Header().Set("ETag", conditional.ETag(etagWeak))
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
 }
 
-func (h *handler) respondErrorTextID(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, errField *errs.Field, uData clientData, title string) {
+func (h *handler) respondQueryError(
+	w http.ResponseWriter,
+	r *http.Request,
+	metaGet meta.Instance,
+	errField *errs.Field,
+	detail string,
+	delParam string,
+	uData clientData,
+	title string,
+) {
 	langTag := i18n.LangTagFromContext(r.Context())
 	T := i18n.Func(langTag)
 
 	q := r.URL.Query()
-	q.Del("textID")
+	q.Del(delParam)
 	backLink := weblinking.New(weblinking.Up, routes.SuggestionsPath.URL()).
 		WithQuery(q).
 		WithTitle(T(i18n.SuggestionsBackToLast))
 
-	responsetype := transport.ResolveErrorContentType(r)
-
-	links := weblinking.Links{metaGet.Escape(), backLink}
-
-	var output []byte
-	var err error
-	switch responsetype {
-	case mediatypes.HTML:
-		reason := T(i18n.SuggestionsFilterTextError) + errField.Reason
-		output, err = h.bufferHTML(langTag, uData, []string{}, false, reason, backLink, title, false)
-	case mediatypes.JSON, mediatypes.ProblemJSON:
-		output, err = transport.ProblemFieldError(r.Context(), errs.Fields{*errField}, T(i18n.SuggestionsFilterTextError))
-		if err == nil {
-			links = append(
-				links,
-				weblinking.New(weblinking.DescribedBy, transport.ProblemErrorsPath.URL()).
-					WithTitle(T(i18n.NavigationDocumentation)),
-			)
-		}
-	case mediatypes.TextPlain:
-		output = []byte(T(i18n.SuggestionsFilterTextError) + ":\n" + errField.Reason)
-	}
-	if err != nil {
-		transport.InternalError(w, r, err, backLink)
-		return
-	}
-
-	transport.SetErrorHeaders(w.Header())
-	w.Header().Set("Link", links.String())
-	transport.AddVaryOnce(w.Header(), "Accept")
 	status := http.StatusUnprocessableEntity
 	if errField.Code == errs.CodeConflict {
 		status = http.StatusConflict
 	}
-	transport.Write(r.Context(), w, output, responsetype, status)
+
+	transport.WriteError(
+		w, r,
+		status,
+		transport.ProblemFieldError(langTag, errs.Fields{*errField}, detail),
+		weblinking.Links{metaGet.Escape(), backLink},
+		func(langTag language.Tag) ([]byte, error) {
+			return h.bufferHTML(
+				langTag,
+				uData,
+				nil,
+				title,
+				ui.Errors{{Message: detail + ": " + errField.Reason + ".", Link: backLink}},
+				ui.Banner{},
+				nil,
+			)
+		},
+	)
 }
 
-func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, uData clientData, responsetype mediatypes.Type) {
+func mapLimitError(langTag language.Tag, errCoded errs.Coded) errs.Field {
+	T := i18n.Func(langTag)
+	var reason string
+	switch errCoded.Code() {
+	case errs.CodeType:
+		reason = T(i18n.SuggestionsLimitWrongType)
+	case errs.CodeMinimum:
+		reason = T(i18n.SuggestionsLimitMinimum, errs.ParamOr(errCoded, errs.Limit, int64(1)), errs.ParamOr(errCoded, errs.Actual, int64(0)))
+	case errs.CodeMaximum:
+		reason = T(i18n.SuggestionsLimitMaximum, errs.ParamOr(errCoded, errs.Limit, limitMax), errs.ParamOr(errCoded, errs.Actual, int64(0)))
+	default:
+		reason = T(i18n.CommonErrorUnknown)
+	}
+	return errs.FieldFromCoded("limit", errCoded, reason)
+}
+
+func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, metaGet meta.Instance, uData clientData, responsetype mediatypes.Type) {
 	langTag := i18n.LangTagFromContext(r.Context())
 
 	T := i18n.Func(langTag)
 
-	links := metaGet.Links(nil)
+	links := metaGet.Links(responsetype, nil)
 
 	var output []byte
 	var err error
 	switch responsetype {
 	case mediatypes.HTML:
-		output, err = h.bufferHTML(langTag, uData, []string{}, false, "", metaGet.Escape(), T(i18n.NavigationSuggestions), true)
+		banner := ui.Banner{
+			Kind:    ui.BannerInfo,
+			Message: T(i18n.SuggestionsNoTexts) + ".",
+			Link: weblinking.New("", routes.TextsCollectionPath.Join("new").URL()).
+				WithTitle(T(i18n.NavigationTextsCreateForm)),
+		}
+		output, err = h.bufferHTML(langTag, uData, nil, T(i18n.NavigationSuggestions), nil, banner, links)
 	case mediatypes.Linkset:
 		output = []byte(links.Linkset())
 	case mediatypes.LinksetJSON:
 		output, err = links.MarshalJSON()
+	default:
+		panic(transport.ErrUnhandledMediaType(responsetype))
 	}
 	if err != nil {
 		transport.InternalError(w, r, err, metaGet.Escape())
 		return
 	}
-	transport.SetHeaders(w.Header(), metaGet.Headers())
+	transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
 	w.Header().Set("Link", links.String())
+	w.Header().Set("ETag", conditional.ETag(conditional.GetEtagWeak(output)))
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
-
 }
 
-func (h *handler) respondInternalErrorQuery(w http.ResponseWriter, r *http.Request, metaGet meta.RequestGet, errQuery error, uData clientData, baseText string, title string) {
-	slog.WarnContext(r.Context(), "Internal Error: "+errQuery.Error())
+func (h *handler) respondInternalErrorQuery(w http.ResponseWriter, r *http.Request, metaGet meta.Instance, errQuery error, uData clientData, baseText string, title string) {
+	slog.WarnContext(r.Context(), "Internal Error", slog.Any("error", errQuery))
 
 	langTag := i18n.LangTagFromContext(r.Context())
 	T := i18n.Func(langTag)
 
 	backLink := pathBack(langTag, baseText, r.URL.Query())
+	detail := T(i18n.SuggestionsError)
 
-	responsetype := transport.ResolveErrorContentType(r)
-
-	var output []byte
-	var err error
-	switch responsetype {
-	case mediatypes.HTML:
-		output, err = h.bufferHTML(langTag, uData, []string{}, true, "", backLink, title, false)
-	case mediatypes.JSON, mediatypes.ProblemJSON:
-		output, err = transport.ProblemGeneric(T(i18n.SuggestionsError))
-	case mediatypes.TextPlain:
-		output = []byte(T(i18n.SuggestionsError))
-	}
-	if err != nil {
-		transport.InternalError(w, r, err, backLink)
-		return
-	}
-	transport.SetErrorHeaders(w.Header())
-	w.Header().Set("Link", weblinking.Links{metaGet.Escape(), backLink}.String())
-	transport.Write(r.Context(), w, output, responsetype, http.StatusInternalServerError)
+	transport.WriteError(
+		w, r,
+		http.StatusInternalServerError,
+		transport.ProblemGeneric(detail),
+		weblinking.Links{metaGet.Escape(), backLink},
+		func(langTag language.Tag) ([]byte, error) {
+			return h.bufferHTML(
+				langTag,
+				uData,
+				nil,
+				title,
+				nil,
+				ui.Banner{
+					Kind:    ui.BannerError,
+					Message: detail + ".",
+					Link:    backLink,
+				},
+				nil,
+			)
+		},
+	)
 }
 
 func parseContext(text string) (context []string, prefix string, baseText string) {
@@ -398,78 +461,72 @@ func parseContext(text string) (context []string, prefix string, baseText string
 	return words, prefix, baseText
 }
 
-func (h *handler) getDocID(rawID string, langTag language.Tag) (docID *catalog.DocumentID, err error) {
+func parseSource(metaGet meta.Instance, q url.Values, langTag language.Tag) (*catalog.DocumentID, error) {
 	T := i18n.Func(langTag)
-	var id catalog.DocumentID
-	id, err = catalog.ParseDocumentID(rawID)
-	if err != nil {
-		if errCoded, ok := errors.AsType[*errs.Coded](err); ok {
-			var reason string
-			switch errCoded.Code() {
-			case errs.CodeType:
-				reason = T(i18n.SuggestionsFilterTextWrongType)
-			case errs.CodeMinimum:
-				rawIDInt64, _ := strconv.ParseInt(rawID, 10, 64)
-				reason = T(
-					i18n.SuggestionsFilterTextMinimum,
-					errs.ParamOr(*errCoded, errs.Limit, constraints.IdentifierMinimum),
-					errs.ParamOr(*errCoded, errs.Actual, rawIDInt64),
-				)
-			}
-			return docID, new(errs.FieldFromCoded("textID", *errCoded, T(i18n.SuggestionsFilterTextError)+" "+reason))
-		}
+	invalidErr := func() error {
+		return new(errs.FieldFromCoded("source", errs.Invalid(nil), T(i18n.SuggestionsFilterSourceInvalid)))
 	}
-	docID = &id
-	return
+	_, params, ok := metaGet.MatchQueryParam(q, "source")
+	if !ok {
+		return nil, invalidErr()
+	}
+	id, err := catalog.ParseDocumentID(params[routes.TextIDParam])
+	if err != nil {
+		return nil, invalidErr()
+	}
+	return &id, nil
 }
 
-func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, responseType mediatypes.Type) (ETag transport.ETagWeak, docName constraints.Label, err error) {
+func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, responseType mediatypes.Type) (ETag conditional.ETagWeak, docName constraints.Label, err error) {
 	T := i18n.Func(langTag)
 	var state string
 	var status catalog.SourceStatus
 	if err = h.queries.metaDoc.QueryRow(version, docID).Scan(&state, &status, &docName); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return "", "", new(errs.FieldFromCoded("textID", errs.NotFound(), T(i18n.SuggestionsFilterTextError)+" "+T(i18n.SuggestionsFilterTextNotFound)))
+			return "", "", new(errs.FieldFromCoded("source", errs.NotFound(), T(i18n.SuggestionsFilterTextNotFound)))
 		}
 		return
 	}
 	var reason string
 	switch status {
 	case catalog.StatusComplete:
-		return transport.GetEtagWeak([]byte([]byte(state + "|" + responseType.String() + "|" + langTag.String()))), docName, nil
+		return conditional.GetEtagWeak([]byte(state + "|" + responseType.String() + "|" + langTag.String())), docName, nil
 	case catalog.StatusFailed:
 		reason = T(i18n.SuggestionsFilterTextProcessingFailed)
 	case catalog.StatusPending, catalog.StatusProcessing:
 		reason = T(i18n.SuggestionsFilterTextProcessingIncomplete)
 	}
 
-	return "", "", new(errs.FieldFromCoded("textID", errs.Conflict(catalog.StatusComplete, status), reason))
+	return "", "", new(errs.FieldFromCoded("source", errs.Conflict(catalog.StatusComplete, status), reason))
 }
 
-func (h *handler) bufferHTML(langTag language.Tag, uData clientData, suggestions []string, hasErrorQuery bool, errMessage string, linkBack weblinking.Link, title string, NoTexts bool) ([]byte, error) {
-	metaGet := h.meta.MustGet(routes.SuggestionsPath, langTag)
+func (h *handler) bufferHTML(
+	langTag language.Tag,
+	uData clientData,
+	suggestions []string,
+	title string,
+	errsUI ui.Errors,
+	banner ui.Banner,
+	links weblinking.Links,
+) ([]byte, error) {
+	metaGet := h.meta.Must(routes.SuggestionsPath, langTag, nil)
 
 	return ui.BufferHTML(h.template[langTag], struct {
 		Base ui.BaseDataHTML
 		clientData
-		Suggestions   []string
-		InternalError bool
-		Error         string
-		LinkBack      weblinking.Link
-		NoTexts       bool
+		Suggestions []string
 	}{
 		Base: ui.BaseDataHTML{
 			Title:           title,
 			MetaDescription: metaGet.Description(),
 			Lang:            langTag,
+			Banner:          banner,
+			Errors:          errsUI,
 			Breadcrumbs:     metaGet.Ancestors(),
+			Links:           links,
 		},
-		clientData:    uData,
-		Suggestions:   suggestions,
-		InternalError: hasErrorQuery,
-		Error:         errMessage,
-		LinkBack:      linkBack,
-		NoTexts:       NoTexts,
+		clientData:  uData,
+		Suggestions: suggestions,
 	})
 }
 
@@ -477,8 +534,21 @@ func pathBack(langTag language.Tag, baseText string, query url.Values) weblinkin
 	out := weblinking.New(weblinking.Up, routes.SuggestionsPath.URL()).
 		WithQueryVal("text", baseText).
 		WithTitle(i18n.Translate(langTag, i18n.SuggestionsBackToLast))
-	if query.Has("textID") {
-		out = out.WithQueryVal("textID", query.Get("textID"))
+	if query.Has("source") {
+		out = out.WithQueryVal("source", query.Get("source"))
 	}
 	return out
+}
+
+func suggestionBaseLinks(metaGet meta.Instance, q url.Values, langTag language.Tag, responseType mediatypes.Type, title string) weblinking.Links {
+	self := weblinking.New(weblinking.Self, routes.SuggestionsPath.URL()).
+		WithQuery(q).
+		WithTitle(title)
+	altBase := weblinking.New(weblinking.Alternate, routes.SuggestionsPath.URL()).
+		WithQuery(q)
+	links := append(
+		metaGet.Links(responseType, nil).Exclude(weblinking.Self, weblinking.Alternate),
+		self,
+	)
+	return append(links, weblinking.AlternatesFor(altBase, langTag, responseType, i18n.SupportedLanguages, metaGet.ResponseTypes()...)...)
 }

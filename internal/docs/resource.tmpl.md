@@ -9,6 +9,11 @@
 
 {{template "docs_fields" .PathParams}}
 {{- end -}}
+{{if .QueryParams}}
+## {{T "DocsDocQueryParamsTitle"}}
+
+{{template "docs_fields" .QueryParams}}
+{{- end -}}
 {{if .Linkrels.Links}}
 ## {{T "DocsDocLinkrelsTitle"}}
 

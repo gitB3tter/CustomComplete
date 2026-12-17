@@ -2,6 +2,7 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/httpath"
@@ -10,9 +11,11 @@ import (
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
+	"customcomplete/internal/ui"
 	"customcomplete/internal/weblinking"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,35 +33,10 @@ const (
 )
 
 var (
-	schemaPath httpath.Path      = routes.DocsSchemasPath.Join("texts")
-	textID     httpath.PathParam = httpath.MustPathParam("textID")
+	schemaPath       httpath.Path      = routes.DocsSchemasPrefix.Join("texts")
+	textID           httpath.PathParam = routes.TextIDParam
+	formFieldIfMatch                   = "If-Match"
 )
-
-type formFieldErrors map[string]string
-
-func newFormFieldErrors(err error, src source, langTag language.Tag) (errsFormField formFieldErrors) {
-
-	errsFormField = make(formFieldErrors)
-
-	errsField, ok := errors.AsType[*errs.Fields](err)
-	if !ok {
-		return
-	}
-	// if no known source selected => show only error to select a source, dont show errors of (non-visible until checked) text or file
-	sourceSelected := slices.Contains(validSources, src)
-
-	for _, errField := range *errsField {
-		//if there are multiple, only put one error
-		if _, ok := errsFormField[errField.Name]; !ok {
-			if !sourceSelected && slices.Contains(validSources, source(errField.Name)) {
-				errsFormField[sourceField] = i18n.Translate(langTag, i18n.TextsCreateFormUnselected)
-				continue
-			}
-			errsFormField[errField.Name] = errField.Reason
-		}
-	}
-	return
-}
 
 type FormUserData struct {
 	Name   string
@@ -68,8 +46,6 @@ type FormUserData struct {
 
 type formData struct {
 	FormUserData
-	//Errors
-	Errors formFieldErrors
 	//constraints
 	NameMaxCodePoints int
 	WordMax           int
@@ -79,10 +55,9 @@ type formData struct {
 	FilesizeLimitMB   int64
 }
 
-func newFormData(userData FormUserData, err error, langTag language.Tag) formData {
+func newFormData(userData FormUserData, langTag language.Tag) formData {
 	return formData{
 		FormUserData:      userData,
-		Errors:            newFormFieldErrors(err, userData.Source, langTag),
 		NameMaxCodePoints: catalog.DocumentNameMaxCodePoints,
 		WordMax:           textMaxWords,
 		WordMaxFmt:        message.NewPrinter(langTag).Sprintf("%d", textMaxWords),
@@ -90,6 +65,35 @@ func newFormData(userData FormUserData, err error, langTag language.Tag) formDat
 		FilesizeLimit:     constraints.MaxFileSize,
 		FilesizeLimitMB:   constraints.MaxFileSizeMB,
 	}
+}
+
+var formFieldOrder = []string{nameField, sourceField, textField, fileField}
+
+func newFormErrors(errsField errs.Fields, src source, langTag language.Tag) ui.Errors {
+
+	byName := make(map[string]string)
+
+	// if no known source selected => show only error to select a source, dont show errors of (non-visible until checked) text or file
+	sourceSelected := slices.Contains(validSources, src)
+
+	for _, errField := range errsField {
+		//if there are multiple, only put one error
+		if _, ok := byName[errField.Name]; !ok {
+			if !sourceSelected && slices.Contains(validSources, source(errField.Name)) {
+				byName[sourceField] = i18n.Translate(langTag, i18n.TextsCreateFormUnselected)
+				continue
+			}
+			byName[errField.Name] = errField.Reason
+		}
+	}
+
+	var out ui.Errors
+	for _, name := range formFieldOrder {
+		if msg, ok := byName[name]; ok {
+			out = append(out, ui.ErrorItem{Name: name, Message: msg})
+		}
+	}
+	return out
 }
 
 func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag language.Tag, escape weblinking.Link, allowedSources sources) (userData FormUserData, filename string, contents []byte, errSource error, proceed bool) {
@@ -106,39 +110,80 @@ func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag
 	defer r.MultipartForm.RemoveAll()
 
 	userData.Name = r.PostFormValue(nameField)
-	if slices.Contains(validSources, source(r.PostFormValue(sourceField))) {
-		userData.Source = source(r.PostFormValue(sourceField))
-	}
 	userData.Text = r.PostFormValue(textField)
 
-	switch userData.Source {
-	case text:
-		contents = []byte(userData.Text)
-	case "", file:
+	readFile := func() ([]byte, string, bool) {
 		multipartFile, header, err := r.FormFile(fileField)
-		if err != nil && !errors.Is(err, http.ErrMissingFile) {
-			transport.InternalError(w, r, err, escape)
-			return FormUserData{}, "", []byte{}, nil, false
-		} else if err == nil {
-			defer multipartFile.Close()
-			if userData.Source == "" && len(userData.Text) > 0 {
-				errSource = new(errs.Enum(allowedSources.toAny(), r.PostFormValue(sourceField)))
-				proceed = true
-				return
+		if err != nil {
+			if errors.Is(err, http.ErrMissingFile) {
+				return nil, "", true
 			}
-			userData.Source = file
-			limitedFile := io.LimitReader(multipartFile, constraints.MaxFileSize+1)
-			contents, err = io.ReadAll(limitedFile)
-			if err != nil {
-				transport.InternalError(w, r, err, escape)
+			transport.InternalError(w, r, err, escape)
+			return nil, "", false
+		}
+		defer multipartFile.Close()
+		limitedFile := io.LimitReader(multipartFile, constraints.MaxFileSize+1)
+		data, err := io.ReadAll(limitedFile)
+		if err != nil {
+			transport.InternalError(w, r, err, escape)
+			return nil, "", false
+		}
+		return data, header.Filename, true
+	}
+
+	if r.PostForm.Has(sourceField) {
+		rawSource := r.PostFormValue(sourceField)
+		if !slices.Contains(allowedSources, source(rawSource)) {
+			return userData, "", nil, new(errs.Enum(allowedSources.toAny(), rawSource)), true
+		}
+		userData.Source = source(rawSource)
+		switch userData.Source {
+		case text:
+			contents = []byte(userData.Text)
+		case file:
+			var ok bool
+			contents, filename, ok = readFile()
+			if !ok {
 				return FormUserData{}, "", []byte{}, nil, false
 			}
-			filename = header.Filename
-
-		} else if userData.Source == "" && len(userData.Text) > 0 {
-			userData.Source = text
-			contents = []byte(userData.Text)
 		}
+		return userData, filename, contents, nil, true
+	}
+
+	multipartFile, header, err := r.FormFile(fileField)
+	if err != nil && !errors.Is(err, http.ErrMissingFile) {
+		transport.InternalError(w, r, err, escape)
+		return FormUserData{}, "", []byte{}, nil, false
+	}
+	hasFile := err == nil
+	if hasFile {
+		defer multipartFile.Close()
+	}
+
+	hasText := r.PostForm.Has(textField)
+	hasEmptyFilePart := r.PostForm.Has(fileField)
+
+	switch {
+	case hasFile && len(userData.Text) > 0:
+		return userData, "", nil, new(errs.Enum(allowedSources.toAny(), "")), true
+	case hasFile:
+		userData.Source = file
+		limitedFile := io.LimitReader(multipartFile, constraints.MaxFileSize+1)
+		contents, err = io.ReadAll(limitedFile)
+		if err != nil {
+			transport.InternalError(w, r, err, escape)
+			return FormUserData{}, "", []byte{}, nil, false
+		}
+		filename = header.Filename
+	case len(userData.Text) > 0:
+		userData.Source = text
+		contents = []byte(userData.Text)
+	case hasText && !hasEmptyFilePart:
+		userData.Source = text
+	case !hasText && hasEmptyFilePart:
+		userData.Source = file
+	case !hasText && !hasEmptyFilePart && slices.Contains(allowedSources, keep):
+		userData.Source = keep
 	}
 
 	return userData, filename, contents, nil, true
@@ -171,6 +216,42 @@ func codedOrRespond(w http.ResponseWriter, r *http.Request, err error, escape we
 	return *errCoded, true
 }
 
+func ifMatchValues(r *http.Request) []string {
+	var headerVals []string
+	for _, v := range r.Header.Values("If-Match") {
+		if strings.TrimSpace(v) != "" {
+			headerVals = append(headerVals, v)
+		}
+	}
+	if len(headerVals) > 0 {
+		return headerVals
+	}
+	if v := strings.TrimSpace(r.PostFormValue(formFieldIfMatch)); v != "" {
+		return []string{v}
+	}
+	return nil
+}
+
+func preconditionStatus(err error) int {
+	if errors.Is(err, conditional.ErrPreconditionFailed) {
+		return http.StatusPreconditionFailed
+	}
+	return http.StatusPreconditionRequired
+}
+
+func respondRenderError(w http.ResponseWriter, r *http.Request, err error, detail string, escape weblinking.Link) {
+	slog.WarnContext(r.Context(), "Internal Error", slog.Any("error", err.Error()))
+	transport.WriteError(
+		w, r,
+		http.StatusInternalServerError,
+		transport.ProblemGeneric(detail),
+		weblinking.Links{escape},
+		func(langTag language.Tag) ([]byte, error) {
+			return ui.ErrorHTML(langTag, escape, i18n.Translate(langTag, i18n.CommonErrorService), detail)
+		},
+	)
+}
+
 // fields
 // name of the field for choosing to provide text(-area content) or file(-input upload)
 const sourceField = "source"
@@ -199,15 +280,6 @@ func (srcs sources) toAny() (out []any) {
 	return
 }
 
-func sourceSchema(langTag language.Tag, validSources sources) schema.Schema {
-	return schema.New(schema.String).
-		WithEnum(validSources.toAny()...).
-		WithMeta(
-			i18n.Translate(langTag, i18n.TextsEditFormChoice),
-			i18n.Translate(langTag, i18n.TextsEditFormChoice),
-		)
-}
-
 // name of field naming the resource
 const nameField = "name"
 
@@ -225,7 +297,7 @@ func mapNameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
 	switch errCoded.Code() {
 	case errs.CodeMaxCodePoints:
 		reason = T(i18n.TextsFieldNameMaxCodePoints, errs.ParamOr(errCoded, errs.Limit, catalog.DocumentNameMaxCodePoints))
-	case errs.CodeRequired:
+	case errs.CodeRequired, errs.CodeNotBlank:
 		reason = T(i18n.TextsFieldNameRequired)
 	default:
 		reason = T(i18n.CommonErrorUnknown)
@@ -275,7 +347,7 @@ func mapContentsError(langTag language.Tag, field string, errCoded errs.Coded, r
 	T := i18n.Func(langTag)
 	var reason string
 	switch errCoded.Code() {
-	case errs.CodeRequired:
+	case errs.CodeRequired, errs.CodeNotBlank:
 		reason = T(required)
 	case errs.CodeMinWords:
 		reason = T(minWords, errs.ParamOr(errCoded, errs.Limit, catalog.MinWordsContents))
@@ -312,7 +384,7 @@ func mapFilenameError(langTag language.Tag, errCoded errs.Coded) errs.Field {
 	case errs.CodeInvalid:
 		p := errCoded.Params()
 		if p[errs.Encoding] == "utf-8" {
-			reason = T(i18n.TextsFieldFileInvalidUTF8)
+			reason = T(i18n.TextsFieldFilenameInvalidUTF8)
 		} else {
 			reason = T(i18n.CommonErrorUnknown)
 		}

@@ -14,6 +14,7 @@ var (
 
 	allCodes = Codes{
 		CodeRequired,
+		CodeNotBlank,
 		CodePattern,
 		CodeMinBytes,
 		CodeMaxBytes,
@@ -21,6 +22,8 @@ var (
 		CodeMaxCodePoints,
 		CodeMinWords,
 		CodeMaxWords,
+		CodeMinimum,
+		CodeMaximum,
 		CodeReadOnly,
 		CodeAdditionalProperties,
 		CodeType,
@@ -36,11 +39,8 @@ var (
 		Actual,
 		ParamPattern,
 		Canonical,
-		Rule,
 		Encoding,
 	}
-
-	allRules = []string{NotBlank}
 )
 
 func Schema(langTag language.Tag) schema.Root {
@@ -85,8 +85,7 @@ func (Params) Schema(langTag language.Tag) schema.Schema {
 					New(schema.Integer).
 					WithMinimum(0),
 				string(Actual): schema.
-					New(schema.Integer, schema.String).
-					WithMinimum(0),
+					New(schema.Integer, schema.String),
 				string(Expected): schema.
 					New(schema.String, schema.Array),
 				string(ParamPattern): schema.
@@ -94,9 +93,6 @@ func (Params) Schema(langTag language.Tag) schema.Schema {
 					WithFormat("regex"),
 				string(Canonical): schema.
 					New(schema.String),
-				string(Rule): schema.
-					New(schema.String).
-					WithEnum(NotBlank),
 				string(Encoding): schema.
 					New(schema.String).
 					WithEnum("utf-8"),

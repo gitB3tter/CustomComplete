@@ -27,6 +27,8 @@ func ParseNonEmptyString(s string) (NonEmptyString, error) {
 	return NonEmptyString(s), nil
 }
 
+const NotBlankPattern = `\S`
+
 // not empty when whitespace trimmed
 type NotBlank string
 
@@ -41,10 +43,7 @@ func (NotBlank) Schema() schema.Schema {
 	return schema.Schema{
 		Type:          schema.String,
 		MinCodepoints: 1,
-		Pattern:       `\S`,
-		XConstraints: schema.Constraints{
-			Rules: []string{errs.NotBlank},
-		},
+		Pattern:       NotBlankPattern,
 	}
 }
 

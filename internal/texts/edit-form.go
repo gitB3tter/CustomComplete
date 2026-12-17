@@ -2,19 +2,18 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
+	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
+	"customcomplete/internal/weblinking"
 	_ "embed"
-	"errors"
 	"net/http"
 
 	"golang.org/x/text/language"
-	"golang.org/x/text/message"
 )
 
 var (
@@ -25,31 +24,33 @@ var (
 
 type EditFormData struct {
 	formData
-	ErrorPrecondition *transport.ErrorPrecondition
 	FileName          constraints.SafeFilename
 	FileSizeFmt       string
 	WordCount         int64
 	WordCountFmt      string
-	ETagStrong        transport.ETagStrong
+	ETagStrong        conditional.ETagStrong
+	PreconditionError bool
 }
 
-func newEditFormData(userData FormUserData, doc catalog.Document, err error, etagStrong transport.ETagStrong, langTag language.Tag) (formdata EditFormData) {
-	formdata = EditFormData{
-		formData:     newFormData(userData, err, langTag),
-		FileName:     doc.Filename,
-		FileSizeFmt:  message.NewPrinter(langTag).Sprintf("%d", doc.Filesize),
-		WordCount:    doc.WordCount,
-		WordCountFmt: message.NewPrinter(langTag).Sprintf("%d", doc.WordCount),
-		ETagStrong:   etagStrong,
+func newEditFormData(userData FormUserData, doc catalog.Document, etagStrong conditional.ETagStrong, langTag language.Tag, preconditionError bool) EditFormData {
+	return EditFormData{
+		formData:          newFormData(userData, langTag),
+		FileName:          doc.Filename,
+		FileSizeFmt:       i18n.FormatBytesLocale(doc.Filesize, langTag),
+		WordCount:         doc.WordCount,
+		WordCountFmt:      getWordcountFmt(doc.WordCount, langTag),
+		ETagStrong:        etagStrong,
+		PreconditionError: preconditionError,
 	}
-	if err, ok := errors.AsType[*transport.ErrorPrecondition](err); ok {
-		formdata.ErrorPrecondition = err
-	}
-	return formdata
 }
 
-func (ed EditFormData) HasErrors() bool {
-	return ed.ErrorPrecondition != nil || len(ed.Errors) > 0
+func editFormPreconditionError(langTag language.Tag, itemLink weblinking.Link) ui.ErrorItem {
+	T := i18n.Func(langTag)
+	return ui.ErrorItem{
+		Message: T(i18n.TextsEditFormPrecondition),
+		Link:    itemLink.WithTitle(T(i18n.TextsEditFormPreconditionAnchor)),
+		NewTab:  true,
+	}
 }
 
 func (h *handler) initEditForm(base *ui.BaseTemplates) (err error) {
@@ -58,32 +59,35 @@ func (h *handler) initEditForm(base *ui.BaseTemplates) (err error) {
 }
 
 func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
-	langTag := i18n.LangTagFromContext(r.Context())
-	metaGet := h.meta.MustGet(EditFormPathPattern, langTag)
-
-	responseType, proceed := transport.NegotiateOr406(w, r,
-		metaGet.Escape(), metaGet.ResponseTypes())
+	langTag, responseType, escapeParent, proceed := transport.NegotiateMeta(w, r, h.meta, EditFormPathPattern)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithResponseType(responseType)
 
-	docID, doc, proceed := h.getDocOrRespond(w, r, metaGet.Escape())
+	docID, doc, proceed := h.getDocOrRespond(w, r, escapeParent)
 	if !proceed {
 		return
 	}
-	metaGet = metaGet.WithParams(itemParams(docID))
-	itemEscape := metaGet.Escape().WithTitle(string(doc.Name))
+	metaEditForm := h.meta.Must(EditFormPathPattern, langTag, itemParams(docID))
+	itemEscape := metaEditForm.Escape().WithTitle(string(doc.Name))
+	links := metaEditForm.Links(responseType, itemExpand(doc))
 
 	var output []byte
 	var err error
 	switch responseType {
 	case mediatypes.HTML:
-		output, err = h.bufferEditForm(langTag, docID, doc.Name, newEditFormData(
+		output, err = h.bufferEditForm(
+			langTag,
+			docID,
+			doc,
 			FormUserData{
 				Name:   string(doc.Name),
 				Source: keep,
-			}, doc, nil, itemETagStrong(doc), langTag))
+			},
+			nil,
+			ui.Banner{},
+			false,
+		)
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
 	}
@@ -92,14 +96,12 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	transport.SetHeaders(w.Header(), metaGet.Headers())
-	w.Header().Set("Link", metaGet.Links(map[httpath.Pattern][]meta.LinkExpand{
-		ItemPathPattern: {{Title: string(doc.Name)}},
-	}).String())
-	etagWeak := transport.GetEtagWeak(output)
-	w.Header().Set("ETag", string(etagWeak))
-	if transport.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
-		w.WriteHeader(http.StatusNotModified)
+	transport.SetHeaders(w.Header(), metaEditForm.GetHeaders(responseType))
+	w.Header().Set("Link", links.String())
+	etagWeak := conditional.GetEtagWeak(output)
+	w.Header().Set("ETag", conditional.ETag(etagWeak))
+	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
 
@@ -107,36 +109,54 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) editFormOptions(w http.ResponseWriter, r *http.Request) {
-	metaOptions := h.meta.MustOptions(EditFormPathPattern, i18n.LangTagFromContext(r.Context()))
-	docID, _, proceed := h.getDocOrRespond(w, r, metaOptions.Escape())
+	langTag := i18n.LangTagFromContext(r.Context())
+	docID, doc, proceed := h.getDocOrRespond(w, r, h.meta.Escape(EditFormPathPattern, langTag))
 	if !proceed {
 		return
 	}
-	metaOptions = metaOptions.WithParams(itemParams(docID))
+	metaEditForm := h.meta.Must(EditFormPathPattern, langTag, itemParams(docID))
 
-	transport.SetHeaders(w.Header(), metaOptions.Headers())
-	w.Header().Set("Link", metaOptions.Links().String())
-	transport.WriteNoBody(r.Context(), w, http.StatusNoContent)
+	transport.SetHeaders(w.Header(), metaEditForm.OptionsHeaders())
+	w.Header().Set("Link", metaEditForm.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
-func (h *handler) bufferEditForm(langTag language.Tag, docID catalog.DocumentID, docName constraints.Label, data EditFormData) ([]byte, error) {
+func (h *handler) bufferEditForm(langTag language.Tag, docID catalog.DocumentID, doc catalog.Document, userData FormUserData, errsUI ui.Errors, banner ui.Banner, preconditionError bool) ([]byte, error) {
 	T := i18n.Func(langTag)
-	metaGet := h.meta.MustGet(EditFormPathPattern, langTag).WithParams(itemParams(docID))
+	metaEditForm := h.meta.Must(EditFormPathPattern, langTag, itemParams(docID))
+	metaItem := h.meta.Must(ItemPathPattern, langTag, itemParams(docID))
+	itemEscape := metaEditForm.Escape().WithTitle(string(doc.Name))
 
 	return ui.BufferHTML(h.editFormTemplate[langTag], struct {
 		Base ui.BaseDataHTML
 		ID   catalog.DocumentID
 		EditFormData
+		ClientSuccess      ui.Banner
+		ClientError        ui.Banner
+		ClientPrecondition ui.ErrorItem
 	}{
 		Base: ui.BaseDataHTML{
-			Title:           T(i18n.TextsEditFormTitle, docName),
-			MetaDescription: T(i18n.TextsEditFormMetaDescription, docName),
+			Title:           T(i18n.TextsEditFormTitle, doc.Name),
+			MetaDescription: T(i18n.TextsEditFormMetaDescription, doc.Name),
 			Lang:            langTag,
 			NoIndex:         true,
-			HasError:        data.HasErrors(),
-			Back:            metaGet.Escape().WithTitle(string(docName)),
+			Banner:          banner,
+			Errors:          errsUI,
+			ErrorSummary:    true,
+			Back:            itemEscape,
+			Links:           metaEditForm.Links(mediatypes.HTML, itemExpand(doc)),
 		},
 		ID:           docID,
-		EditFormData: data,
+		EditFormData: newEditFormData(userData, doc, itemETagStrong(doc), langTag, preconditionError),
+		ClientSuccess: ui.Banner{
+			Kind:    ui.BannerSuccess,
+			Message: metaItem.ModifiedSuccess(),
+		},
+		ClientError: ui.Banner{
+			Kind:    ui.BannerError,
+			Message: T(i18n.TextsEditFormError),
+			Link:    itemEscape.WithTitle(T(i18n.TextsEditFormErrorLabelLink)),
+		},
+		ClientPrecondition: editFormPreconditionError(langTag, itemEscape),
 	})
 }

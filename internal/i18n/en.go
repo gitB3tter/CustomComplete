@@ -58,7 +58,6 @@ var translationsEn = map[Key]string{
 	NavigationSuggestions:         "Suggestions",
 	NavigationDocumentation:       "Documentation",
 	NavigationDocsSchemas:         "Schema",
-	NavigationDocsProblems:        "Problems",
 	NavigationDocsProblemsGeneric: "Generic",
 	NavigationDocsProblemsErrors:  "Errors",
 	NavigationDocsProblemsError:   "Error",
@@ -78,8 +77,12 @@ var translationsEn = map[Key]string{
 	HTTPRedirectAnchorLabel:     "Continue to the next page",
 
 	//OpenAPI descriptions
-	HTTPNotModified: "This resource has not changed",
-	HTTPVary:        "Requests headers influencing response content",
+	HTTPNotModified:          "This resource has not changed",
+	HTTPNoContentEventStream: "No further events (event stream ended)",
+	HTTPETag:                 "Entity tag of the representation",
+	HTTPETagStrong:           "Strong entity tag",
+	HTTPETagStrongFor:        "Entity tag (strong for %s)",
+	HTTPLink:                 "Related resources and alternate representations",
 
 	//Errors
 	//400
@@ -93,10 +96,10 @@ var translationsEn = map[Key]string{
 	HTTPErrorNotAcceptableDescription: "This page is not available in any of the formats you asked for.",
 	HTTPErrorNotAcceptableAvailable:   "Available formats are: %s",
 	//412
-	HTTPErrorPrecondition:                  "Your changes could not be saved",
 	HTTPErrorPreconditionFailedDescription: "Your changes have not been saved. The current ETag and given ETag do not match",
 	//413
-	HTTPErrorContentTooLargeDescription: "Max Request size is %s. Reduce the amount of data you send and try again.",
+	HTTPErrorContentTooLargeDescription: "Reduce the amount of data you send and try again.",
+	HTTPErrorContentTooLargeMaxSize:     "Max Request size is %s",
 	//415
 	HTTPErrorUnsupportedMediaType:            "Content type not supported",
 	HTTPErrorUnsupportedMediaTypeDescription: "The request uses the content type %s. These content types are supported: %s",
@@ -167,6 +170,8 @@ var translationsEn = map[Key]string{
 
 	//create
 	TextsCreateFlashSuccess: "The text has been created",
+	TextsCreateError:        "Your text was not created. Try again.",
+	TextsCreateRenderError:  "Your text was created, but the page could not be displayed.",
 
 	//item
 	TextsItemDescription:         "Text used for autocomplete and next word suggestions",
@@ -201,13 +206,15 @@ var translationsEn = map[Key]string{
 	TextsEditFormChoiceFile:         "Upload a replacement file",
 	TextsEditFormError:              "Your text might not have been updated. Try again, or",
 	TextsEditFormErrorLabelLink:     "check your text",
-	TextsEditFormPreconditionBefore: "Your changes have not been saved. The text was updated after you opened this page. Check the",
+	TextsEditFormPrecondition:       "Your changes have not been saved. The text was updated after you opened this page. Before overwriting, check the",
 	TextsEditFormPreconditionAnchor: "latest version",
-	TextsEditFormPreconditionAfter:  "before overwriting",
 	TextsEditFormActionOverwrite:    "Overwrite text",
 
 	//update
 	TextsUpdateFlashSuccess:         "The text has been updated",
+	TextsUpdateError:                "Your text was not updated. Try again.",
+	TextsUpdateRenderError:          "Your text was updated, but the page could not be displayed.",
+	TextsUpdateNotFound:             "Your changes were not saved. This text no longer exists.",
 	TextsUpdatePreconditionRequired: "Your changes have not been saved. The request must be conditional using If-Match with current ETag",
 	TextsUpdatePreconditionFailed:   "Your changes have not been saved. The texts ETag and ETag given in If-Match do not match.",
 
@@ -219,7 +226,7 @@ var translationsEn = map[Key]string{
 	TextsDeleteFormActionLabel:      "Delete text",
 
 	//delete
-	TextsDeleteFlashSuccess:         `"%s" has been deleted`,
+	TextsDeleteSuccess:              "The text has been deleted",
 	TextsDeletePreconditionFailed:   "The text was not deleted. Fetch the latest state and retry with the current ETag in the If-Match header.",
 	TextsDeletePreconditionRequired: "The text was not deleted. The request must be conditional using If-Match with the current ETag.",
 	TextsDeletePrecondition:         "The text was not deleted because it was modified after you opened the page. Check the latest version before trying again.",
@@ -240,12 +247,15 @@ var translationsEn = map[Key]string{
 	SuggestionsError:                          "Suggestions could not be loaded",
 	SuggestionsFilterTextError:                "Cannot filter by the selected text",
 	SuggestionsFilterTextNotFound:             "The selected text was not found",
-	SuggestionsFilterTextWrongType:            "Must be a whole number",
-	SuggestionsFilterTextMinimum:              "Must be at least %d (got %d)",
+	SuggestionsFilterSourceInvalid:            "Must be a valid text resource path",
 	SuggestionsFilterTextProcessingFailed:     "Processing of the selected text failed",
 	SuggestionsFilterTextProcessingIncomplete: "Processing of the selected text is not yet complete",
 	SuggestionsBackToLast:                     "Return to previous suggestions",
 	SuggestionsNoTexts:                        "Add a text first to get suggestions",
+	SuggestionsLimitError:                     "Invalid suggestion limit",
+	SuggestionsLimitWrongType:                 "Must be a whole number",
+	SuggestionsLimitMinimum:                   "Must be at least %d (got %d)",
+	SuggestionsLimitMaximum:                   "Must be at most %d (got %d)",
 
 	//---
 	//Home
@@ -264,7 +274,8 @@ var translationsEn = map[Key]string{
 	DocsRelsDeleteFormMetaDescription: "Defines the delete-form link relation type",
 
 	//Problems
-	DocsProblemValidationDescription:        "The request did not pass validation. See errors for field-level details.",
+	DocsProblemGenericDescription:           "Error with no additional semantics beyond the HTTP status code, plus a localized detail message for this occurrence.",
+	DocsProblemValidationDescription:        "The request did not pass validation. See field-level errors.",
 	DocsProblemTitleDescription:             "Short summary of the problem type. Constant across occurrences, localized via content negotiation.",
 	DocsProblemsFieldErrorsTitle:            "Field-level Errors",
 	DocsProblemsFieldErrorsDescription:      "List of field-level validation errors with a stable code, parameters, field name, and localized reason.",
@@ -276,12 +287,6 @@ var translationsEn = map[Key]string{
 	DocsProblemsFieldErrorParamsDescription: "Additional constraint parameters such as limits or expected types",
 	DocsProblemsFieldErrorReasonTitle:       "Reason",
 	DocsProblemsFieldErrorReasonDescription: "Human-readable localized explanation of the error",
-
-	//specifications
-	DocsSpecsExampleTextName:     "ExampleText",
-	DocsSpecsExampleTextFilename: "example-filename",
-	DocsSpecsExampleLangTag:      "en",
-	DocsSpecsExampleOtherLangTag: "de",
 
 	//service-doc
 	DocsDocLinkrelsTitle:                  "Link-Relations",
@@ -318,12 +323,21 @@ var translationsEn = map[Key]string{
 	DocsDocTextsItemRelStatus:             "Processing status and live progress of this text",
 	DocsDocTextsItemRelEditForm:           "HTML form to edit this text",
 	DocsDocTextsItemRelDeleteForm:         "HTML confirmation form to delete this text",
+	DocsDocTextsItemRelSearch:             "Autocomplete suggestions filtered to this text",
 	DocsDocTextsEditFormRelItem:           "Text item being edited",
 	DocsDocTextsDeleteFormRelItem:         "Text item to be deleted",
 	DocsDocTextsEnclosureRelItem:          "Parent text item of this file",
 	DocsDocTextsStatusRelItem:             "Text item whose status is reported",
 	DocsDocMethods:                        "Allowed methods",
 	DocsDocPathParamsTitle:                "Path Parameters",
+	DocsDocQueryParamsTitle:               "Query Parameters",
+	DocsQuerySuggestionsText:              "Input text; a trailing partial word triggers autocomplete, trailing whitespace triggers next-word suggestions",
+	DocsQuerySuggestionsSource:            "Filter suggestions to a single completed text by its resource path",
+	DocsQuerySuggestionsLimit:             "Maximum number of suggestions to return",
+	DocsQuerySuggestionsNext:              "HTML-only helper that redirects to the canonical text query with the chosen suggestion appended",
+	DocsQueryTextsFileDownload:            "When present, responds with Content-Disposition: attachment instead of inline",
+	DocsQueryTextsCreateFormText:          "Pre-fills the text input field of the HTML create form",
+	DocsSuggestionsConflictDescription:    "The selected text is not ready for suggestions (pending, processing, or failed)",
 	DocsDocOperationsTitle:                "Operations",
 	DocsDocCacheControl:                   "Cache-Control",
 	DocsDocSchema:                         "Schema",
@@ -350,4 +364,6 @@ var translationsEn = map[Key]string{
 	DocsConstraintsEncoding:      "encoding: %s",
 	DocsConstraintsSafeFilename:  "safe filename",
 	DocsConstraintsSha256Hex:     "SHA-256 hex",
+	DocsConstraintsFormat:       "format: %s",
+	DocsConstraintsDefault:      "default: %s",
 }

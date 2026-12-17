@@ -12,50 +12,81 @@ import (
 	"golang.org/x/text/language"
 )
 
+type route struct {
+	methods       map[string]http.Handler
+	corsPreflight http.Header
+	corsActual    http.Header
+}
+
 // Mux wraps an http.ServeMux, registering a single path-only pattern per route
 // and dispatching HTTP methods per path from an internal method table.
 type Mux struct {
 	mux    *http.ServeMux
-	routes map[string]map[string]http.Handler
+	routes map[string]*route
 }
 
 // NewMux constructs an initialized Mux.
 func NewMux() *Mux {
 	return &Mux{
 		mux:    http.NewServeMux(),
-		routes: make(map[string]map[string]http.Handler),
+		routes: make(map[string]*route),
 	}
 }
 
 // ServeHTTP dispatches incoming requests via the underlying ServeMux.
 func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	m.mux.ServeHTTP(w, r)
 }
 
+func isCORSPreflight(r *http.Request) bool {
+	return r.Method == http.MethodOptions &&
+		r.Header.Get("Origin") != "" &&
+		r.Header.Get("Access-Control-Request-Method") != ""
+}
+
 func (m *Mux) handle(pattern, method string, h http.Handler) {
-	methods, exists := m.routes[pattern]
+	m.handleWithCORS(pattern, method, h, nil, nil)
+}
+
+func (m *Mux) handleWithCORS(pattern, method string, h http.Handler, corsPreflight, corsActual http.Header) {
+	rt, exists := m.routes[pattern]
 	if !exists {
-		methods = make(map[string]http.Handler)
-		m.routes[pattern] = methods
+		rt = &route{
+			methods:       make(map[string]http.Handler),
+			corsPreflight: corsPreflight,
+			corsActual:    corsActual,
+		}
+		m.routes[pattern] = rt
 		m.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if target, ok := methods[r.Method]; ok {
+			if isCORSPreflight(r) {
+				SetHeaders(w.Header(), rt.corsPreflight)
+				WriteNoBody(w, http.StatusNoContent)
+				return
+			}
+			SetHeaders(w.Header(), rt.corsActual)
+			if target, ok := rt.methods[r.Method]; ok {
 				target.ServeHTTP(w, r)
 				return
 			}
 			if r.Method == http.MethodHead {
-				if target, ok := methods[http.MethodGet]; ok {
+				if target, ok := rt.methods[http.MethodGet]; ok {
 					target.ServeHTTP(w, r)
 					return
 				}
 			}
-			w.Header().Set("Allow", strings.Join(allowedMethods(methods), ", "))
+			w.Header().Set("Allow", strings.Join(allowedMethods(rt.methods), ", "))
 			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		})
 	}
-	if _, dup := methods[method]; dup {
+	if _, dup := rt.methods[method]; dup {
 		panic(fmt.Sprintf("transport.Mux: duplicate registration for %s %s", method, pattern))
 	}
-	methods[method] = h
+	rt.methods[method] = h
+}
+
+func (m *Mux) handleResource(mp *meta.Resource, method string, h http.Handler) {
+	m.handleWithCORS(muxPattern(mp.Pattern()), method, h, mp.CORSHeaders(true), mp.CORSHeaders(false))
 }
 
 func allowedMethods(methods map[string]http.Handler) []string {
@@ -72,40 +103,40 @@ func allowedMethods(methods map[string]http.Handler) []string {
 	return out
 }
 
-func (m *Mux) HandleOptions(mp *meta.Path, fn http.HandlerFunc) {
-	m.handle(muxPattern(mp.Pattern()), http.MethodOptions, NoBody(fn))
+func (m *Mux) HandleOptions(mp *meta.Resource, fn http.HandlerFunc) {
+	m.handleResource(mp, http.MethodOptions, NoBody(fn))
 }
 
-func (m *Mux) HandleGet(mp *meta.Path, fn http.HandlerFunc) {
-	m.handle(muxPattern(mp.Pattern()), http.MethodGet, NoBody(fn))
+func (m *Mux) HandleGet(mp *meta.Resource, fn http.HandlerFunc) {
+	m.handleResource(mp, http.MethodGet, NoBody(fn))
 }
 
-func (m *Mux) HandlePost(mp *meta.Path, fn http.HandlerFunc) {
+func (m *Mux) HandlePost(mp *meta.Resource, fn http.HandlerFunc) {
 	if mp.Post == nil {
 		panic("no POST meta for " + mp.Pattern().String())
 	}
-	m.handle(muxPattern(mp.Pattern()), http.MethodPost, LimitBody(fn, mp.Post.ContentTypes(), mp.Post.MaxContentSize))
+	m.handleResource(mp, http.MethodPost, LimitBody(fn, mp.Post.ContentTypes(), mp.Post.MaxContentSize))
 }
 
-func (m *Mux) HandlePatch(mp *meta.Path, fn http.HandlerFunc) {
+func (m *Mux) HandlePatch(mp *meta.Resource, fn http.HandlerFunc) {
 	if mp.Patch == nil {
 		panic("no PATCH meta for " + mp.Pattern().String())
 	}
-	m.handle(muxPattern(mp.Pattern()), http.MethodPatch, LimitBody(fn, mp.Patch.ContentTypes, mp.Patch.MaxContentSize))
+	m.handleResource(mp, http.MethodPatch, LimitBody(fn, mp.Patch.ContentTypes, mp.Patch.MaxContentSize))
 }
 
-func (m *Mux) HandlePut(mp *meta.Path, fn http.HandlerFunc) {
+func (m *Mux) HandlePut(mp *meta.Resource, fn http.HandlerFunc) {
 	if mp.Put == nil {
 		panic("no PUT meta for " + mp.Pattern().String())
 	}
-	m.handle(muxPattern(mp.Pattern()), http.MethodPut, LimitBody(fn, mp.Get().ResponseTypes(), mp.Put.MaxContentSize))
+	m.handleResource(mp, http.MethodPut, LimitBody(fn, mp.Get().ResponseTypes(), mp.Get().MaxContentSize()))
 }
 
-func (m *Mux) HandleDelete(mp *meta.Path, fn http.HandlerFunc) {
+func (m *Mux) HandleDelete(mp *meta.Resource, fn http.HandlerFunc) {
 	if mp.Delete == nil {
 		panic("no DELETE meta for " + mp.Pattern().String())
 	}
-	m.handle(muxPattern(mp.Pattern()), http.MethodDelete, NoBody(fn))
+	m.handleResource(mp, http.MethodDelete, NoBody(fn))
 }
 
 func muxPattern(path httpath.Pattern) string {
@@ -117,15 +148,13 @@ func muxPattern(path httpath.Pattern) string {
 
 // Verify checks that every route in metaMap expands cleanly, matches its advertised
 // HTTP methods on m without extra mutating handlers, and has GET handlers for
-// all referenced Delete, Link, DocPath, SpecPath, and schema $id targets.
+// all referenced Delete, Link, DocPath, SpecsPath, and schema $id targets.
 func (m *Mux) Verify(metaMap meta.Meta) error {
 	var errs []error
 	mutating := []string{http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete}
 
-	for _, mp := range metaMap {
-		if mp == nil {
-			continue
-		}
+	for _, pat := range metaMap.SortedPatterns() {
+		mp := metaMap.MustResource(pat)
 		expanded, err := expandDummy(mp.Pattern())
 		if err != nil {
 			errs = append(errs, fmt.Errorf("mux verify %s: expand failed: %w", mp.Pattern(), err))
@@ -141,7 +170,7 @@ func (m *Mux) Verify(metaMap meta.Meta) error {
 		} else if got != wantBase {
 			errs = append(errs, fmt.Errorf("mux verify %s: got pattern %q, want %q", mp.Pattern(), got, wantBase))
 		} else {
-			regMethods := m.routes[wantBase]
+			regMethods := m.routes[wantBase].methods
 			for _, method := range methods {
 				if method == http.MethodHead {
 					if regMethods[http.MethodHead] == nil && regMethods[http.MethodGet] == nil {
@@ -199,31 +228,41 @@ func (m *Mux) Verify(metaMap meta.Meta) error {
 			}
 		}
 
-		if !mp.DocPath.IsZero() {
-			if err := m.verifyGetRegistered(mp.DocPath); err != nil {
-				errs = append(errs, fmt.Errorf("mux verify %s doc: %w", mp.Pattern(), err))
-			}
+		if err := m.verifyGetRegistered(mp.DocPath); err != nil {
+			errs = append(errs, fmt.Errorf("mux verify %s doc: %w", mp.Pattern(), err))
 		}
-		if !mp.SpecPath.IsZero() {
-			if err := m.verifyGetRegistered(mp.SpecPath); err != nil {
-				errs = append(errs, fmt.Errorf("mux verify %s spec: %w", mp.Pattern(), err))
+
+		for status, errResp := range mp.Get().Errors {
+			if err := m.verifyGetRegistered(errResp.Schema); err != nil {
+				errs = append(errs, fmt.Errorf("mux verify %s GET error %d schema: %w", mp.Pattern(), status, err))
 			}
 		}
 	}
 
+	if specsPath := metaMap.SpecsPath(); !specsPath.IsZero() {
+		if err := m.verifyGetRegistered(specsPath); err != nil {
+			errs = append(errs, fmt.Errorf("mux verify %s: %w", specsPath, err))
+		}
+	}
+
 	checkedSchemas := make(map[httpath.Path]struct{})
-	for rootFunc := range metaMap.Schemas() {
-		id := rootFunc(language.English).ID
+	checkSchema := func(id httpath.Path) {
 		if id.IsZero() {
-			continue
+			return
 		}
 		if _, seen := checkedSchemas[id]; seen {
-			continue
+			return
 		}
 		checkedSchemas[id] = struct{}{}
 		if err := m.verifyGetRegistered(id); err != nil {
 			errs = append(errs, fmt.Errorf("mux verify schema %s: %w", id, err))
 		}
+	}
+	for _, rootFunc := range metaMap.Schemas() {
+		checkSchema(rootFunc(language.English).ID)
+	}
+	for id := range ProblemSchemas() {
+		checkSchema(id)
 	}
 
 	return errors.Join(errs...)
@@ -262,7 +301,7 @@ func (m *Mux) verifyGetRegistered(pat httpath.Pattern) error {
 	if got == "" {
 		return fmt.Errorf("target %s has no GET handler on mux", pat)
 	}
-	if reg, ok := m.routes[got]; ok && reg[http.MethodGet] == nil {
+	if reg, ok := m.routes[got]; ok && reg.methods[http.MethodGet] == nil {
 		return fmt.Errorf("target %s has no GET handler on mux", pat)
 	}
 	return nil

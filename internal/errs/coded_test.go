@@ -21,13 +21,13 @@ func TestParamsString(t *testing.T) {
 		{
 			name: "sorted keys with mixed types",
 			params: Params{
-				Rule:         NotBlank,
+				Encoding:     "utf-8",
 				Limit:        10,
 				Actual:       0,
 				ParamPattern: "^[a-z]+$",
 				Expected:     []any{"text", "file"},
 			},
-			expect: `actual=0, expected=[text file], limit=10, pattern="^[a-z]+$", rule="not-blank"`,
+			expect: `actual=0, encoding="utf-8", expected=[text file], limit=10, pattern="^[a-z]+$"`,
 		},
 		{
 			name: "zero and nil values",

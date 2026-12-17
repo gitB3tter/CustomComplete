@@ -355,8 +355,8 @@
     }
 
     /* nun-button-stuff in action-bar has button dimensions */
-    .action-bar > :not(form, button),
-    .action-bar > form > :not(button) {
+    .action-bar > :not(form, button, dialog, dialog-link),
+    .action-bar > :is(form, dialog-link) > :not(button, dialog) {
         font-size: 1.2rem;
         line-height: 1;
         padding-block-start: calc(var(--gap-2) + 0.05rem);
@@ -375,6 +375,10 @@
     }
 
     word-count-advisory {
+        display: contents;
+    }
+
+    dialog-link {
         display: contents;
     }
 
@@ -591,7 +595,7 @@
         margin-top: var(--gap-2);
     }
 
-    #error-summary > ul > li > a {
+    #error-summary > ul > li > a:not([target]) {
         color: var(--cl-error-text);
         font-weight: bold;
     }
@@ -868,18 +872,6 @@
     }
 
     [hidden] {
-        display: none;
-    }
-
-    .js {
-        display: none;
-    }
-
-    body.js-enabled .js {
-        display: revert;
-    }
-
-    body.js-enabled .no-js {
         display: none;
     }
 

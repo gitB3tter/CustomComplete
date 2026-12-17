@@ -26,11 +26,14 @@ func renderError(lang language.Tag, back weblinking.Link, title, metaDesc, messa
 			MetaDescription: metaDesc,
 			Lang:            lang,
 			NoIndex:         true,
-			HasError:        true,
 			Back:            back,
 		},
 		Message: message,
 	})
+}
+
+func ErrorHTML(lang language.Tag, back weblinking.Link, title, message string) ([]byte, error) {
+	return renderError(lang, back, title, message, message)
 }
 
 func InternalServerErrorHTML(lang language.Tag, back weblinking.Link) ([]byte, error) {
@@ -50,7 +53,7 @@ func NotFoundHTML(lang language.Tag, back weblinking.Link) ([]byte, error) {
 }
 func ContentTooLargeHTML(lang language.Tag, limitFmt string, back weblinking.Link) ([]byte, error) {
 	T := i18n.Func(lang)
-	msg := T(i18n.HTTPErrorContentTooLargeDescription, limitFmt)
+	msg := T(i18n.HTTPErrorContentTooLargeDescription) + " " + T(i18n.HTTPErrorContentTooLargeMaxSize, limitFmt)
 	return renderError(lang, back, T(i18n.CommonErrorSummaryTitle), msg, msg)
 }
 func UnsupportedMediaTypeHTML(lang language.Tag, back weblinking.Link, provided mediatypes.Type, supported mediatypes.Types) ([]byte, error) {
