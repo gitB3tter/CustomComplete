@@ -4,12 +4,9 @@ import (
 	"bufio"
 	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
@@ -17,7 +14,6 @@ import (
 	"customcomplete/internal/textprocessing"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"database/sql"
 	_ "embed"
 	"errors"
@@ -28,6 +24,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -52,9 +56,9 @@ func Meta() (meta.Resources, error) {
 		i18n.T(i18n.HomeSuggestionsDescription),
 		meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML},
-				{Type: mediatypes.LinksetJSON},
-				{Type: mediatypes.Linkset},
+				{Type: mediatype.HTML},
+				{Type: mediatype.LinksetJSON},
+				{Type: mediatype.Linkset},
 			},
 			CacheControl: cache.NoCache,
 			QueryParams: []meta.QueryParam{
@@ -65,9 +69,9 @@ func Meta() (meta.Resources, error) {
 				},
 				{
 					Name:        "source",
-					Schema:      schema.From(httpath.Path{}),
+					Schema:      schema.From(routepath.Path{}),
 					Description: i18n.T(i18n.DocsQuerySuggestionsSource),
-					Accepts:     []httpath.Pattern{routes.TextsItemPattern},
+					Accepts:     []routepath.Pattern{routes.TextsItemPattern},
 				},
 				{
 					Name:        "limit",
@@ -95,7 +99,7 @@ func Meta() (meta.Resources, error) {
 			),
 		},
 		meta.ResourceConfig{
-			DocPath: routes.DocsPath.Join("suggestions"),
+			DocPath: routes.DocsPath.MustJoin("suggestions"),
 		},
 	)
 	if err != nil {
@@ -128,7 +132,7 @@ func NewHandler(db store.Read, baseTemplates *ui.BaseTemplates, m meta.Meta) (h 
 func (h *handler) options(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(routes.SuggestionsPath, i18n.LangTagFromContext(r.Context()), nil)
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, nil).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
@@ -179,7 +183,7 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 		args = append(args, ctxWord)
 	}
 
-	var etagWeak conditional.ETagWeak
+	var etagWeak conditional.WeakETag
 	var docID *catalog.DocumentID
 	filteredBySource := metaGet.HasQueryParam(q, "source")
 	if filteredBySource {
@@ -204,13 +208,13 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 			h.respondInternalErrorQuery(w, r, metaGet, err, clientData, baseText, title)
 			return
 		}
-		etagWeak = conditional.GetEtagWeak([]byte(state + "|" + responsetype.String() + "|" + langTag.String()))
+		etagWeak = conditional.WeakETagFromBytes([]byte(state + "|" + responsetype.String() + "|" + langTag.String()))
 	}
 
-	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+	if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak) {
 		transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
-		w.Header().Set("ETag", conditional.ETag(etagWeak))
-		links, _ := metaGet.Links(mediatypes.Type{}, nil).StringUpTo(weblinking.DefaultMaxHeaderBytes)
+		w.Header().Set("ETag", etagWeak.String())
+		links, _ := metaGet.Links(mediatype.Type{}, nil).StringUpTo(weblinking.DefaultMaxHeaderBytes)
 		w.Header().Set("Link", links)
 		transport.WriteNoBody(w, http.StatusNotModified)
 		return
@@ -262,7 +266,7 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	links := slices.Clone(baseLinks)
 	suggestionLink := weblinking.New(weblinking.Item, routes.SuggestionsPath.URL())
 	if docID != nil {
-		if sourcePath, err := routes.TextsItemPattern.Expand(map[httpath.PathParam]string{
+		if sourcePath, err := routes.TextsItemPattern.Expand(map[routepath.Param]string{
 			routes.TextIDParam: strconv.FormatInt(int64(*docID), 10),
 		}); err == nil {
 			suggestionLink = suggestionLink.WithQueryVal("source", sourcePath.String())
@@ -278,11 +282,11 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 
 	var output []byte
 	switch responsetype {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		output, err = h.bufferHTML(langTag, clientData, suggestions, title, nil, ui.Banner{}, links.Exclude(weblinking.Item))
-	case mediatypes.Linkset:
+	case mediatype.Linkset:
 		output = []byte(links.Linkset())
-	case mediatypes.LinksetJSON:
+	case mediatype.LinksetJSON:
 		output, err = links.MarshalJSON()
 	default:
 		panic(transport.ErrUnhandledMediaType(responsetype))
@@ -293,7 +297,7 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	}
 	transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
 	var linkHeader string
-	if responsetype == mediatypes.HTML {
+	if responsetype == mediatype.HTML {
 		linkHeader, _ = links.StringUpTo(weblinking.DefaultMaxHeaderBytes)
 	} else {
 		linkHeader, _ = baseLinks.StringUpTo(weblinking.DefaultMaxHeaderBytes)
@@ -301,7 +305,7 @@ func (h *handler) suggest(w http.ResponseWriter, r *http.Request) {
 	if linkHeader != "" {
 		w.Header().Set("Link", linkHeader)
 	}
-	w.Header().Set("ETag", conditional.ETag(etagWeak))
+	w.Header().Set("ETag", etagWeak.String())
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
 }
 
@@ -364,7 +368,7 @@ func mapLimitError(langTag language.Tag, errCoded errs.Coded) errs.Field {
 	return errs.FieldFromCoded("limit", errCoded, reason)
 }
 
-func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, metaGet meta.Instance, uData clientData, responsetype mediatypes.Type) {
+func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, metaGet meta.Instance, uData clientData, responsetype mediatype.Type) {
 	langTag := i18n.LangTagFromContext(r.Context())
 
 	T := i18n.Func(langTag)
@@ -374,17 +378,17 @@ func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, meta
 	var output []byte
 	var err error
 	switch responsetype {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		banner := ui.Banner{
 			Kind:    ui.BannerInfo,
 			Message: T(i18n.SuggestionsNoTexts) + ".",
-			Link: weblinking.New("", routes.TextsCollectionPath.Join("new").URL()).
+			Link: weblinking.New("", routes.TextsCollectionPath.MustJoin("new").URL()).
 				WithTitle(T(i18n.NavigationTextsCreateForm)),
 		}
 		output, err = h.bufferHTML(langTag, uData, nil, T(i18n.NavigationSuggestions), nil, banner, links)
-	case mediatypes.Linkset:
+	case mediatype.Linkset:
 		output = []byte(links.Linkset())
-	case mediatypes.LinksetJSON:
+	case mediatype.LinksetJSON:
 		output, err = links.MarshalJSON()
 	default:
 		panic(transport.ErrUnhandledMediaType(responsetype))
@@ -395,7 +399,7 @@ func (h *handler) respondNoTextsYet(w http.ResponseWriter, r *http.Request, meta
 	}
 	transport.SetHeaders(w.Header(), metaGet.GetHeaders(responsetype))
 	w.Header().Set("Link", links.String())
-	w.Header().Set("ETag", conditional.ETag(conditional.GetEtagWeak(output)))
+	w.Header().Set("ETag", conditional.WeakETagFromBytes(output).String())
 	transport.Write(r.Context(), w, output, responsetype, http.StatusOK)
 }
 
@@ -477,7 +481,7 @@ func parseSource(metaGet meta.Instance, q url.Values, langTag language.Tag) (*ca
 	return &id, nil
 }
 
-func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, responseType mediatypes.Type) (ETag conditional.ETagWeak, docName constraints.Label, err error) {
+func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, responseType mediatype.Type) (ETag conditional.WeakETag, docName constraints.Label, err error) {
 	T := i18n.Func(langTag)
 	var state string
 	var status catalog.SourceStatus
@@ -490,7 +494,7 @@ func (h *handler) getETagDoc(docID catalog.DocumentID, langTag language.Tag, res
 	var reason string
 	switch status {
 	case catalog.StatusComplete:
-		return conditional.GetEtagWeak([]byte(state + "|" + responseType.String() + "|" + langTag.String())), docName, nil
+		return conditional.WeakETagFromBytes([]byte(state + "|" + responseType.String() + "|" + langTag.String())), docName, nil
 	case catalog.StatusFailed:
 		reason = T(i18n.SuggestionsFilterTextProcessingFailed)
 	case catalog.StatusPending, catalog.StatusProcessing:
@@ -540,7 +544,7 @@ func pathBack(langTag language.Tag, baseText string, query url.Values) weblinkin
 	return out
 }
 
-func suggestionBaseLinks(metaGet meta.Instance, q url.Values, langTag language.Tag, responseType mediatypes.Type, title string) weblinking.Links {
+func suggestionBaseLinks(metaGet meta.Instance, q url.Values, langTag language.Tag, responseType mediatype.Type, title string) weblinking.Links {
 	self := weblinking.New(weblinking.Self, routes.SuggestionsPath.URL()).
 		WithQuery(q).
 		WithTitle(title)

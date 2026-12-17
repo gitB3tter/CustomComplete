@@ -2,18 +2,21 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/transport"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 var (
-	FilePathPattern httpath.PathTemplate = ItemPathPattern.Join("file")
-	FileSchemaPath  httpath.Path         = ItemSchemaPath.Join("file")
+	FilePathPattern routepath.Template = ItemPathPattern.MustJoin("file")
+	FileSchemaPath  routepath.Path     = ItemSchemaPath.MustJoin("file")
 )
 
 func (h *handler) file(w http.ResponseWriter, r *http.Request) {
@@ -29,14 +32,14 @@ func (h *handler) file(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(FilePathPattern, langTag, itemParams(docID))
 	itemEscape := res.Escape().WithTitle(string(doc.Name))
 
-	etagStrong := conditional.GetEtagStrongLiteral(string(doc.Hash))
-	notModified := conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagStrong)
+	etagStrong := conditional.StrongETagLiteral(string(doc.Hash))
+	notModified := conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagStrong)
 
 	var contents catalog.SourceContents
 	var err error
 	if !notModified {
 		switch responseType {
-		case mediatypes.TextPlain:
+		case mediatype.TextPlain:
 			contents, err = h.service.GetSourceContents(docID)
 		default:
 			panic(transport.ErrUnhandledMediaType(responseType))
@@ -52,7 +55,7 @@ func (h *handler) file(w http.ResponseWriter, r *http.Request) {
 	}
 
 	transport.SetHeaders(w.Header(), res.GetHeaders(responseType))
-	w.Header().Set("ETag", conditional.ETag(etagStrong))
+	w.Header().Set("ETag", etagStrong.String())
 	w.Header().Set("Link", res.Links(responseType, itemExpand(doc)).String())
 	if notModified {
 		transport.WriteNoBody(w, http.StatusNotModified)
@@ -77,6 +80,6 @@ func (h *handler) fileOptions(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(FilePathPattern, langTag, itemParams(docID))
 
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, itemExpand(doc)).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }

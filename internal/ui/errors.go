@@ -2,10 +2,12 @@ package ui
 
 import (
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/weblinking"
 	"html/template"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -56,7 +58,7 @@ func ContentTooLargeHTML(lang language.Tag, limitFmt string, back weblinking.Lin
 	msg := T(i18n.HTTPErrorContentTooLargeDescription) + " " + T(i18n.HTTPErrorContentTooLargeMaxSize, limitFmt)
 	return renderError(lang, back, T(i18n.CommonErrorSummaryTitle), msg, msg)
 }
-func UnsupportedMediaTypeHTML(lang language.Tag, back weblinking.Link, provided mediatypes.Type, supported mediatypes.Types) ([]byte, error) {
+func UnsupportedMediaTypeHTML(lang language.Tag, back weblinking.Link, provided mediatype.Type, supported mediatype.Types) ([]byte, error) {
 	T := i18n.Func(lang)
 	title := T(i18n.HTTPErrorUnsupportedMediaType)
 	meta := T(i18n.HTTPErrorUnsupportedMediaTypeMetaDescription)
@@ -67,7 +69,7 @@ func BadRequestHTML(lang language.Tag, back weblinking.Link, detail string) ([]b
 	return renderError(lang, back, i18n.Func(lang)(i18n.CommonErrorSummaryTitle), detail, detail)
 }
 
-func NotAcceptableHTML(lang language.Tag, back weblinking.Link, supported mediatypes.Types) ([]byte, error) {
+func NotAcceptableHTML(lang language.Tag, back weblinking.Link, supported mediatype.Types) ([]byte, error) {
 	T := i18n.Func(lang)
 	title := T(i18n.HTTPErrorNotAcceptable)
 	meta := T(i18n.HTTPErrorNotAcceptableDescription)

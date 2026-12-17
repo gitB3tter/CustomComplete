@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
 	"customcomplete/internal/routes"
@@ -16,7 +13,6 @@ import (
 	"customcomplete/internal/store"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +25,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
@@ -39,7 +45,7 @@ func setupTextsTestMux(t *testing.T) (http.Handler, catalog.DocumentID, catalog.
 	if err != nil {
 		t.Fatalf("parse origin: %v", err)
 	}
-	weblinking.Init(origin)
+	routes.InitOrigin(origin)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	rw, err := store.GetReadWrite(dbPath)
@@ -79,23 +85,23 @@ func setupTextsTestMux(t *testing.T) (http.Handler, catalog.DocumentID, catalog.
 	if err != nil {
 		t.Fatalf("Meta: %v", err)
 	}
-	stubGet := meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}}
+	stubGet := meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}}
 	suggGet := meta.Get{
-		Responses: meta.Responses{{Type: mediatypes.HTML}},
+		Responses: meta.Responses{{Type: mediatype.HTML}},
 		QueryParams: []meta.QueryParam{
 			{
 				Name:        "source",
-				Schema:      schema.From(httpath.Path{}),
+				Schema:      schema.From(routepath.Path{}),
 				Description: i18n.T(i18n.DocsQuerySuggestionsSource),
-				Accepts:     []httpath.Pattern{ItemPathPattern},
+				Accepts:     []routepath.Pattern{ItemPathPattern},
 			},
 		},
 	}
-	rootRes, err := meta.NewResource(routes.RootPath, nil, i18n.T(i18n.NavigationHome), i18n.T(i18n.HomeMetaDescription), stubGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.Join("home")})
+	rootRes, err := meta.NewResource(routes.RootPath, nil, i18n.T(i18n.NavigationHome), i18n.T(i18n.HomeMetaDescription), stubGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.MustJoin("home")})
 	if err != nil {
 		t.Fatalf("NewResource RootPath: %v", err)
 	}
-	suggRes, err := meta.NewResource(routes.SuggestionsPath, nil, i18n.T(i18n.NavigationSuggestions), i18n.T(i18n.HomeSuggestionsDescription), suggGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.Join("suggestions")})
+	suggRes, err := meta.NewResource(routes.SuggestionsPath, nil, i18n.T(i18n.NavigationSuggestions), i18n.T(i18n.HomeSuggestionsDescription), suggGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.MustJoin("suggestions")})
 	if err != nil {
 		t.Fatalf("NewResource SuggestionsPath: %v", err)
 	}
@@ -139,8 +145,8 @@ type decodedProblem struct {
 
 func assertProblemJSONDescribedBy(t *testing.T, rec *httptest.ResponseRecorder, wantSchema string) decodedProblem {
 	t.Helper()
-	if got := rec.Header().Get("Content-Type"); got != mediatypes.ProblemJSON.String() {
-		t.Errorf("Content-Type = %q, want %q", got, mediatypes.ProblemJSON.String())
+	if got := rec.Header().Get("Content-Type"); got != mediatype.ProblemJSON.String() {
+		t.Errorf("Content-Type = %q, want %q", got, mediatype.ProblemJSON.String())
 	}
 	link := rec.Header().Get("Link")
 	if !strings.Contains(link, `rel="describedby"`) || !strings.Contains(link, wantSchema) {
@@ -174,7 +180,7 @@ func TestEditFormGetAndConditional(t *testing.T) {
 	target := fmt.Sprintf("/texts/%d/edit", docID)
 
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req.Header.Set("Accept", mediatypes.HTML.String())
+	req.Header.Set("Accept", mediatype.HTML.String())
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
@@ -216,7 +222,7 @@ func TestEditFormGetAndConditional(t *testing.T) {
 	}
 
 	reqCreate := httptest.NewRequest(http.MethodGet, CreateFormPath.String(), nil)
-	reqCreate.Header.Set("Accept", mediatypes.HTML.String())
+	reqCreate.Header.Set("Accept", mediatype.HTML.String())
 	recCreate := httptest.NewRecorder()
 	mux.ServeHTTP(recCreate, reqCreate)
 	if recCreate.Code != http.StatusOK {
@@ -242,7 +248,7 @@ func TestEditFormGetAndConditional(t *testing.T) {
 	}
 
 	req304 := httptest.NewRequest(http.MethodGet, target, nil)
-	req304.Header.Set("Accept", mediatypes.HTML.String())
+	req304.Header.Set("Accept", mediatype.HTML.String())
 	req304.Header.Set("If-None-Match", etag)
 	rec304 := httptest.NewRecorder()
 	mux.ServeHTTP(rec304, req304)
@@ -254,7 +260,7 @@ func TestFileAndStatusGet(t *testing.T) {
 
 	fileTarget := fmt.Sprintf("/texts/%d/file", docID)
 	reqFile := httptest.NewRequest(http.MethodGet, fileTarget, nil)
-	reqFile.Header.Set("Accept", mediatypes.TextPlain.String())
+	reqFile.Header.Set("Accept", mediatype.TextPlain.String())
 	recFile := httptest.NewRecorder()
 	mux.ServeHTTP(recFile, reqFile)
 	if recFile.Code != http.StatusOK {
@@ -266,7 +272,7 @@ func TestFileAndStatusGet(t *testing.T) {
 	}
 
 	req304 := httptest.NewRequest(http.MethodGet, fileTarget, nil)
-	req304.Header.Set("Accept", mediatypes.TextPlain.String())
+	req304.Header.Set("Accept", mediatype.TextPlain.String())
 	req304.Header.Set("If-None-Match", etag)
 	rec304 := httptest.NewRecorder()
 	mux.ServeHTTP(rec304, req304)
@@ -274,7 +280,7 @@ func TestFileAndStatusGet(t *testing.T) {
 
 	statusTarget := fmt.Sprintf("/texts/%d/status", docID)
 	reqStatus := httptest.NewRequest(http.MethodGet, statusTarget, nil)
-	reqStatus.Header.Set("Accept", mediatypes.HTML.String())
+	reqStatus.Header.Set("Accept", mediatype.HTML.String())
 	recStatus := httptest.NewRecorder()
 	mux.ServeHTTP(recStatus, reqStatus)
 	if recStatus.Code != http.StatusOK {
@@ -295,7 +301,7 @@ func TestFileAndStatusGet(t *testing.T) {
 	}
 
 	reqCol := httptest.NewRequest(http.MethodGet, CollectionPath.String(), nil)
-	reqCol.Header.Set("Accept", mediatypes.HTML.String())
+	reqCol.Header.Set("Accept", mediatype.HTML.String())
 	recCol := httptest.NewRecorder()
 	mux.ServeHTTP(recCol, reqCol)
 	if recCol.Code != http.StatusOK {
@@ -313,10 +319,10 @@ func TestFileAndStatusGet(t *testing.T) {
 func TestUpdateErrorResponses(t *testing.T) {
 	mux, docID, doc, rw := setupTextsTestMux(t)
 	target := fmt.Sprintf("/texts/%d", docID)
-	validETag := conditional.ETag(itemETagStrong(doc))
+	validETag := itemETagStrong(doc).String()
 
 	t.Run("missing If-Match returns 428 ProblemJSON and HTML overwrite form", func(t *testing.T) {
-		for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+		for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 			req := newMultipartRequest(t, map[string]string{nameField: "Hamlet 2", sourceField: string(keep)}, "", "")
 			req.URL.Path = target
 			req.Header.Set("Accept", accept)
@@ -328,7 +334,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 			}
 			assertErrorHeaders(t, rec.Header())
 
-			if accept == mediatypes.ProblemJSON.String() {
+			if accept == mediatype.ProblemJSON.String() {
 				p := assertProblemJSONDescribedBy(t, rec, transport.ProblemGenericPath.String())
 				if want := i18n.Translate(language.English, i18n.TextsUpdatePreconditionRequired); p.Detail != want {
 					t.Errorf("detail = %q, want %q", p.Detail, want)
@@ -349,7 +355,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 		req := newMultipartRequest(t, map[string]string{nameField: "Hamlet 2", sourceField: string(keep)}, "", "")
 		req.URL.Path = target
 		req.Header.Set("If-Match", `"stale-etag"`)
-		req.Header.Set("Accept", mediatypes.ProblemJSON.String())
+		req.Header.Set("Accept", mediatype.ProblemJSON.String())
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
@@ -367,7 +373,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 	})
 
 	t.Run("invalid fields with valid If-Match returns 422 ProblemJSON and HTML summary", func(t *testing.T) {
-		for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+		for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 			req := newMultipartRequest(t, map[string]string{nameField: "   ", sourceField: string(keep)}, "", "")
 			req.URL.Path = target
 			req.Header.Set("If-Match", validETag)
@@ -383,7 +389,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 				t.Errorf("422 Accept=%s Link = %q, want <%s>; rel=\"about\"", accept, link, target)
 			}
 
-			if accept == mediatypes.ProblemJSON.String() {
+			if accept == mediatype.ProblemJSON.String() {
 				p := assertProblemJSONDescribedBy(t, rec, transport.ProblemErrorsPath.String())
 				if len(p.Errors) == 0 || p.Errors[0].Name != nameField {
 					t.Errorf("errors = %#v, want name field error", p.Errors)
@@ -400,7 +406,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 		if err := rw.Close(); err != nil {
 			t.Fatalf("close rw: %v", err)
 		}
-		for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+		for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 			req := newMultipartRequest(t, map[string]string{nameField: "Hamlet 2", sourceField: string(keep)}, "", "")
 			req.URL.Path = target
 			req.Header.Set("If-Match", validETag)
@@ -416,7 +422,7 @@ func TestUpdateErrorResponses(t *testing.T) {
 				t.Errorf("500 Accept=%s Link = %q, want </texts>; rel=\"collection\"", accept, link)
 			}
 
-			if accept == mediatypes.ProblemJSON.String() {
+			if accept == mediatype.ProblemJSON.String() {
 				p := assertProblemJSONDescribedBy(t, rec, transport.ProblemGenericPath.String())
 				if p.Detail != i18n.Translate(language.English, i18n.TextsUpdateError) {
 					t.Errorf("detail = %q, want %q", p.Detail, i18n.Translate(language.English, i18n.TextsUpdateError))
@@ -448,8 +454,8 @@ func TestPatchAndReplaceFileErrorResponses(t *testing.T) {
 	mux, docID, doc, _ := setupTextsTestMux(t)
 	patchTarget := fmt.Sprintf("/texts/%d", docID)
 	fileTarget := fmt.Sprintf("/texts/%d/file", docID)
-	validItemETag := conditional.ETag(itemETagStrong(doc))
-	validFileETag := conditional.ETag(conditional.GetEtagStrongLiteral(string(doc.Hash)))
+	validItemETag := itemETagStrong(doc).String()
+	validFileETag := conditional.StrongETagLiteral(string(doc.Hash)).String()
 
 	t.Run("PATCH 428, 412, 422", func(t *testing.T) {
 		cases := []struct {
@@ -465,9 +471,9 @@ func TestPatchAndReplaceFileErrorResponses(t *testing.T) {
 			{"invalid name", validItemETag, `{"name":""}`, http.StatusUnprocessableEntity, transport.ProblemErrorsPath.String(), ""},
 		}
 		for _, tc := range cases {
-			for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+			for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 				req := httptest.NewRequest(http.MethodPatch, patchTarget, strings.NewReader(tc.body))
-				req.Header.Set("Content-Type", mediatypes.MergePatchJSON.String())
+				req.Header.Set("Content-Type", mediatype.MergePatchJSON.String())
 				req.Header.Set("Accept", accept)
 				if tc.ifMatch != "" {
 					req.Header.Set("If-Match", tc.ifMatch)
@@ -482,7 +488,7 @@ func TestPatchAndReplaceFileErrorResponses(t *testing.T) {
 				if link := rec.Header().Get("Link"); !strings.Contains(link, fmt.Sprintf(`<%s>; rel="about"`, patchTarget)) {
 					t.Errorf("PATCH %s Accept=%s Link = %q, want <%s>; rel=\"about\"", tc.name, accept, link, patchTarget)
 				}
-				if accept == mediatypes.ProblemJSON.String() {
+				if accept == mediatype.ProblemJSON.String() {
 					p := assertProblemJSONDescribedBy(t, rec, tc.wantSchema)
 					if tc.wantDetail != "" && p.Detail != tc.wantDetail {
 						t.Errorf("PATCH %s detail = %q, want %q", tc.name, p.Detail, tc.wantDetail)
@@ -508,9 +514,9 @@ func TestPatchAndReplaceFileErrorResponses(t *testing.T) {
 			{"too few words", validFileETag, "one", http.StatusUnprocessableEntity, transport.ProblemErrorsPath.String(), ""},
 		}
 		for _, tc := range cases {
-			for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+			for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 				req := httptest.NewRequest(http.MethodPut, fileTarget, bytes.NewBufferString(tc.body))
-				req.Header.Set("Content-Type", mediatypes.TextPlain.String())
+				req.Header.Set("Content-Type", mediatype.TextPlain.String())
 				req.Header.Set("Accept", accept)
 				if tc.ifMatch != "" {
 					req.Header.Set("If-Match", tc.ifMatch)
@@ -525,7 +531,7 @@ func TestPatchAndReplaceFileErrorResponses(t *testing.T) {
 				if link := rec.Header().Get("Link"); !strings.Contains(link, fmt.Sprintf(`<%s>; rel="up"`, patchTarget)) {
 					t.Errorf("PUT %s Accept=%s Link = %q, want <%s>; rel=\"up\"", tc.name, accept, link, patchTarget)
 				}
-				if accept == mediatypes.ProblemJSON.String() {
+				if accept == mediatype.ProblemJSON.String() {
 					p := assertProblemJSONDescribedBy(t, rec, tc.wantSchema)
 					if tc.wantDetail != "" && p.Detail != tc.wantDetail {
 						t.Errorf("PUT %s detail = %q, want %q", tc.name, p.Detail, tc.wantDetail)
@@ -568,7 +574,7 @@ func TestDeletePreconditionResponses(t *testing.T) {
 		}
 
 		for _, tc := range cases {
-			for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+			for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 				req := httptest.NewRequest(http.MethodDelete, itemTarget, nil)
 				req.Header.Set("Accept", accept)
 				if tc.ifMatch != "" {
@@ -585,7 +591,7 @@ func TestDeletePreconditionResponses(t *testing.T) {
 					t.Errorf("DELETE %s Accept=%s Link = %q, want <%s>; rel=\"about\"", tc.name, accept, link, itemTarget)
 				}
 
-				if accept == mediatypes.ProblemJSON.String() {
+				if accept == mediatype.ProblemJSON.String() {
 					p := assertProblemJSONDescribedBy(t, rec, transport.ProblemGenericPath.String())
 					if p.Detail != tc.wantDetail {
 						t.Errorf("detail = %q, want %q", p.Detail, tc.wantDetail)
@@ -613,8 +619,8 @@ func TestDeletePreconditionResponses(t *testing.T) {
 				form.Set(formFieldIfMatch, tc.formIf)
 			}
 			req := httptest.NewRequest(http.MethodPost, deleteFormTarget, strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
-			req.Header.Set("Accept", mediatypes.HTML.String())
+			req.Header.Set("Content-Type", mediatype.URLEncoded.String())
+			req.Header.Set("Accept", mediatype.HTML.String())
 			req.Header.Set("Sec-Fetch-Dest", "document")
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
@@ -659,7 +665,7 @@ func TestIfMatchValues(t *testing.T) {
 	t.Run("form field only", func(t *testing.T) {
 		form := url.Values{formFieldIfMatch: {`"f1"`}}
 		req := httptest.NewRequest(http.MethodPost, "/texts/1", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
+		req.Header.Set("Content-Type", mediatype.URLEncoded.String())
 		if got := ifMatchValues(req); !slices.Equal(got, []string{`"f1"`}) {
 			t.Errorf("ifMatchValues = %v, want [\"f1\"]", got)
 		}
@@ -668,7 +674,7 @@ func TestIfMatchValues(t *testing.T) {
 	t.Run("header takes precedence over form field", func(t *testing.T) {
 		form := url.Values{formFieldIfMatch: {`"f1"`}}
 		req := httptest.NewRequest(http.MethodPost, "/texts/1", strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
+		req.Header.Set("Content-Type", mediatype.URLEncoded.String())
 		req.Header.Set("If-Match", `"h1"`)
 		if got := ifMatchValues(req); !slices.Equal(got, []string{`"h1"`}) {
 			t.Errorf("ifMatchValues = %v, want [\"h1\"]", got)
@@ -685,7 +691,7 @@ func TestIfMatchValues(t *testing.T) {
 	t.Run("empty or whitespace header falls back to form field or nil", func(t *testing.T) {
 		form := url.Values{formFieldIfMatch: {`"f1"`}}
 		reqWithForm := httptest.NewRequest(http.MethodPost, "/texts/1", strings.NewReader(form.Encode()))
-		reqWithForm.Header.Set("Content-Type", mediatypes.URLEncoded.String())
+		reqWithForm.Header.Set("Content-Type", mediatype.URLEncoded.String())
 		reqWithForm.Header.Set("If-Match", "   ")
 		if got := ifMatchValues(reqWithForm); !slices.Equal(got, []string{`"f1"`}) {
 			t.Errorf("ifMatchValues with whitespace header = %v, want [\"f1\"]", got)
@@ -703,10 +709,10 @@ func TestDeletePostEdgeCases(t *testing.T) {
 	t.Run("POST delete with If-Match header and empty body succeeds with 204", func(t *testing.T) {
 		mux, docID, doc, _ := setupTextsTestMux(t)
 		deleteTarget := fmt.Sprintf("/texts/%d/delete", docID)
-		validETag := conditional.ETag(itemETagStrong(doc))
+		validETag := itemETagStrong(doc).String()
 
 		req := httptest.NewRequest(http.MethodPost, deleteTarget, nil)
-		req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
+		req.Header.Set("Content-Type", mediatype.URLEncoded.String())
 		req.Header.Set("If-Match", validETag)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
@@ -725,10 +731,10 @@ func TestDeletePostEdgeCases(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, deleteTarget, strings.NewReader(oversized))
 			req.ContentLength = -1 // simulate chunked transfer
 			req.TransferEncoding = []string{"chunked"}
-			req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
-			req.Header.Set("Accept", mediatypes.ProblemJSON.String())
+			req.Header.Set("Content-Type", mediatype.URLEncoded.String())
+			req.Header.Set("Accept", mediatype.ProblemJSON.String())
 			if withHeader {
-				req.Header.Set("If-Match", conditional.ETag(itemETagStrong(doc)))
+				req.Header.Set("If-Match", itemETagStrong(doc).String())
 			}
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
@@ -744,9 +750,9 @@ func TestDeletePostEdgeCases(t *testing.T) {
 		deleteTarget := fmt.Sprintf("/texts/%d/delete", docID)
 
 		req := httptest.NewRequest(http.MethodPost, deleteTarget, strings.NewReader("If-Match=%ZZ"))
-		req.Header.Set("Content-Type", mediatypes.URLEncoded.String())
-		req.Header.Set("Accept", mediatypes.ProblemJSON.String())
-		req.Header.Set("If-Match", conditional.ETag(itemETagStrong(doc)))
+		req.Header.Set("Content-Type", mediatype.URLEncoded.String())
+		req.Header.Set("Accept", mediatype.ProblemJSON.String())
+		req.Header.Set("If-Match", itemETagStrong(doc).String())
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
@@ -760,16 +766,16 @@ func TestIfMatchHeaderPrecedenceInHandlers(t *testing.T) {
 	t.Run("stale header + valid form returns 412", func(t *testing.T) {
 		mux, docID, doc, _ := setupTextsTestMux(t)
 		target := fmt.Sprintf("/texts/%d", docID)
-		validETag := conditional.ETag(itemETagStrong(doc))
+		validETag := itemETagStrong(doc).String()
 
 		req := newMultipartRequest(t, map[string]string{
-			nameField:                  "Hamlet Updated",
-			sourceField:                string(keep),
+			nameField:        "Hamlet Updated",
+			sourceField:      string(keep),
 			formFieldIfMatch: validETag,
 		}, "", "")
 		req.URL.Path = target
 		req.Header.Set("If-Match", `"stale-etag"`)
-		req.Header.Set("Accept", mediatypes.ProblemJSON.String())
+		req.Header.Set("Accept", mediatype.ProblemJSON.String())
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
@@ -781,16 +787,16 @@ func TestIfMatchHeaderPrecedenceInHandlers(t *testing.T) {
 	t.Run("valid header + stale form succeeds", func(t *testing.T) {
 		mux, docID, doc, _ := setupTextsTestMux(t)
 		target := fmt.Sprintf("/texts/%d", docID)
-		validETag := conditional.ETag(itemETagStrong(doc))
+		validETag := itemETagStrong(doc).String()
 
 		req := newMultipartRequest(t, map[string]string{
-			nameField:                  "Hamlet Updated",
-			sourceField:                string(keep),
+			nameField:        "Hamlet Updated",
+			sourceField:      string(keep),
 			formFieldIfMatch: `"stale-etag"`,
 		}, "", "")
 		req.URL.Path = target
 		req.Header.Set("If-Match", validETag)
-		req.Header.Set("Accept", mediatypes.JSON.String())
+		req.Header.Set("Accept", mediatype.JSON.String())
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
@@ -802,15 +808,15 @@ func TestIfMatchHeaderPrecedenceInHandlers(t *testing.T) {
 	t.Run("absent header + valid form succeeds", func(t *testing.T) {
 		mux, docID, doc, _ := setupTextsTestMux(t)
 		target := fmt.Sprintf("/texts/%d", docID)
-		validETag := conditional.ETag(itemETagStrong(doc))
+		validETag := itemETagStrong(doc).String()
 
 		req := newMultipartRequest(t, map[string]string{
-			nameField:                  "Hamlet Form Only",
-			sourceField:                string(keep),
+			nameField:        "Hamlet Form Only",
+			sourceField:      string(keep),
 			formFieldIfMatch: validETag,
 		}, "", "")
 		req.URL.Path = target
-		req.Header.Set("Accept", mediatypes.JSON.String())
+		req.Header.Set("Accept", mediatype.JSON.String())
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 
@@ -825,7 +831,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 		mux, _, _, _ := setupTextsTestMux(t)
 		wantDetail := i18n.Translate(language.English, i18n.TextsUpdateNotFound)
 
-		for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+		for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 			req := newMultipartRequest(t, map[string]string{nameField: "Ghost", sourceField: string(keep)}, "", "")
 			req.URL.Path = "/texts/9999"
 			req.Header.Set("Accept", accept)
@@ -839,7 +845,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 			if link := rec.Header().Get("Link"); !strings.Contains(link, `</texts>; rel="collection"`) {
 				t.Errorf("404 Accept=%s Link = %q, want </texts>; rel=\"collection\"", accept, link)
 			}
-			if accept == mediatypes.ProblemJSON.String() {
+			if accept == mediatype.ProblemJSON.String() {
 				p := assertProblemJSONDescribedBy(t, rec, transport.ProblemGenericPath.String())
 				if p.Detail != wantDetail {
 					t.Errorf("404 Problem detail = %q, want %q", p.Detail, wantDetail)
@@ -855,7 +861,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 
 		req422 := newMultipartRequest(t, map[string]string{nameField: ""}, "", "")
 		req422.URL.Path = CollectionPath.String()
-		req422.Header.Set("Accept", mediatypes.ProblemJSON.String())
+		req422.Header.Set("Accept", mediatype.ProblemJSON.String())
 		rec422 := httptest.NewRecorder()
 		mux.ServeHTTP(rec422, req422)
 		if rec422.Code != http.StatusUnprocessableEntity {
@@ -874,7 +880,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 			textField:   "hello world",
 		}, "", "")
 		req500.URL.Path = CollectionPath.String()
-		req500.Header.Set("Accept", mediatypes.ProblemJSON.String())
+		req500.Header.Set("Accept", mediatype.ProblemJSON.String())
 		rec500 := httptest.NewRecorder()
 		mux.ServeHTTP(rec500, req500)
 		if rec500.Code != http.StatusInternalServerError {
@@ -890,7 +896,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 		detail := i18n.Translate(language.English, i18n.TextsCreateRenderError)
 		escape := weblinking.New(weblinking.About, url.URL{Path: "/texts/42"}).WithTitle("Hamlet")
 
-		for _, accept := range []string{mediatypes.ProblemJSON.String(), mediatypes.HTML.String()} {
+		for _, accept := range []string{mediatype.ProblemJSON.String(), mediatype.HTML.String()} {
 			req := httptest.NewRequest(http.MethodPost, "/texts", nil)
 			req = req.WithContext(i18n.WithLangTag(req.Context(), language.English))
 			req.Header.Set("Accept", accept)
@@ -905,7 +911,7 @@ func TestUpdateNotFoundAndErrorLinkRelations(t *testing.T) {
 			if link := rec.Header().Get("Link"); !strings.Contains(link, `</texts/42>; rel="about"`) {
 				t.Errorf("Accept=%s Link = %q, want </texts/42>; rel=\"about\"", accept, link)
 			}
-			if accept == mediatypes.ProblemJSON.String() {
+			if accept == mediatype.ProblemJSON.String() {
 				p := assertProblemJSONDescribedBy(t, rec, transport.ProblemGenericPath.String())
 				if p.Detail != detail {
 					t.Errorf("detail = %q, want %q", p.Detail, detail)
@@ -924,8 +930,8 @@ func TestPreferReturnMinimal(t *testing.T) {
 			accept    string
 			wantFlash bool
 		}{
-			{"HTML accept sets created flash", mediatypes.HTML.String(), true},
-			{"JSON accept skips flash", mediatypes.JSON.String(), false},
+			{"HTML accept sets created flash", mediatype.HTML.String(), true},
+			{"JSON accept skips flash", mediatype.JSON.String(), false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mux, _, _, _ := setupTextsTestMux(t)
@@ -934,7 +940,7 @@ func TestPreferReturnMinimal(t *testing.T) {
 					textField: "Fair is foul, and foul is fair.",
 				}, "", "")
 				req.URL.Path = CollectionPath.String()
-				req.Header.Set("Prefer", string(meta.ReturnMinimal))
+				req.Header.Set("Prefer", string(prefer.ReturnMinimal))
 				req.Header.Set("Accept", tc.accept)
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, req)
@@ -945,8 +951,8 @@ func TestPreferReturnMinimal(t *testing.T) {
 				if got := rec.Header().Get("ETag"); got != "" {
 					t.Errorf("ETag = %q, want empty on return=minimal", got)
 				}
-				if got := rec.Header().Get("Preference-Applied"); got != string(meta.ReturnMinimal) {
-					t.Errorf("Preference-Applied = %q, want %q", got, meta.ReturnMinimal)
+				if got := rec.Header().Get("Preference-Applied"); got != string(prefer.ReturnMinimal) {
+					t.Errorf("Preference-Applied = %q, want %q", got, prefer.ReturnMinimal)
 				}
 				var hasCreatedFlash bool
 				for _, c := range rec.Result().Cookies() {
@@ -967,8 +973,8 @@ func TestPreferReturnMinimal(t *testing.T) {
 			accept    string
 			wantFlash bool
 		}{
-			{"HTML accept sets updated flash", mediatypes.HTML.String(), true},
-			{"JSON accept skips flash", mediatypes.JSON.String(), false},
+			{"HTML accept sets updated flash", mediatype.HTML.String(), true},
+			{"JSON accept skips flash", mediatype.JSON.String(), false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				mux, docID, doc, _ := setupTextsTestMux(t)
@@ -977,8 +983,8 @@ func TestPreferReturnMinimal(t *testing.T) {
 					nameField: "Hamlet Renamed",
 				}, "", "")
 				req.URL.Path = target
-				req.Header.Set("If-Match", conditional.ETag(itemETagStrong(doc)))
-				req.Header.Set("Prefer", string(meta.ReturnMinimal))
+				req.Header.Set("If-Match", itemETagStrong(doc).String())
+				req.Header.Set("Prefer", string(prefer.ReturnMinimal))
 				req.Header.Set("Accept", tc.accept)
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, req)
@@ -989,8 +995,8 @@ func TestPreferReturnMinimal(t *testing.T) {
 				if got := rec.Header().Get("ETag"); got != "" {
 					t.Errorf("ETag = %q, want empty on return=minimal", got)
 				}
-				if got := rec.Header().Get("Preference-Applied"); got != string(meta.ReturnMinimal) {
-					t.Errorf("Preference-Applied = %q, want %q", got, meta.ReturnMinimal)
+				if got := rec.Header().Get("Preference-Applied"); got != string(prefer.ReturnMinimal) {
+					t.Errorf("Preference-Applied = %q, want %q", got, prefer.ReturnMinimal)
 				}
 				var hasUpdatedFlash bool
 				for _, c := range rec.Result().Cookies() {

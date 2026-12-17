@@ -103,7 +103,7 @@ var translationsEn = map[Key]string{
 	//415
 	HTTPErrorUnsupportedMediaType:            "Content type not supported",
 	HTTPErrorUnsupportedMediaTypeDescription: "The request uses the content type %s. These content types are supported: %s",
-	//requires sent mediatypes.Type.String() and processable mediatypes.Types, contains HTML
+	//requires sent mediatype.Type.String() and processable mediatype.Types, contains HTML
 	HTTPErrorUnsupportedMediaTypeMetaDescription: "The requested content type is not supported",
 	//428
 	HTTPErrorPreconditionRequiredDescription: "Your changes have not been saved. The request must be conditional using If-Match with the current ETag",

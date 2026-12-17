@@ -1,14 +1,16 @@
 package schema
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -19,7 +21,7 @@ const (
 	uri schemaURI = "https://json-schema.org/draft/2020-12/schema"
 )
 
-func NewRoot(path httpath.Path, required map[string]Schema) Root {
+func NewRoot(path routepath.Path, required map[string]Schema) Root {
 	if path.IsZero() {
 		panic("schema: root $id path is zero")
 	}
@@ -35,7 +37,7 @@ func NewRoot(path httpath.Path, required map[string]Schema) Root {
 	}
 }
 
-func NewRootFrom(path httpath.Path, s Schema) Root {
+func NewRootFrom(path routepath.Path, s Schema) Root {
 	if path.IsZero() {
 		panic("schema: root $id path is zero")
 	}
@@ -49,8 +51,8 @@ func NewRootFrom(path httpath.Path, s Schema) Root {
 type RootFunc func(langTag language.Tag) Root
 
 type Root struct {
-	SchemaURI schemaURI    `json:"$schema"`
-	ID        httpath.Path `json:"$id"`
+	SchemaURI schemaURI      `json:"$schema"`
+	ID        routepath.Path `json:"$id"`
 	Schema
 }
 
@@ -99,13 +101,13 @@ func (root Root) AsMergePatch() Root {
 	root.Required = nil
 	root.Properties = writable
 	if !root.ID.IsZero() {
-		root.ID = root.ID.Join("merge-patch")
+		root.ID = root.ID.MustJoin("merge-patch")
 	}
 	return root
 }
 
 type Reference struct {
-	path httpath.Path
+	path routepath.Path
 	ptr  string
 }
 
@@ -116,7 +118,7 @@ func (r Reference) MarshalText() ([]byte, error) {
 	return r.path.MarshalText()
 }
 
-func (s Schema) RewriteRefs(fn func(httpath.Path) string) Schema {
+func (s Schema) RewriteRefs(fn func(routepath.Path) string) Schema {
 	if !s.Ref.path.IsZero() {
 		s.Ref = Reference{ptr: fn(s.Ref.path)}
 	}
@@ -145,7 +147,7 @@ func (s Schema) RewriteRefs(fn func(httpath.Path) string) Schema {
 	return s
 }
 
-func Ref(path httpath.Path) Schema {
+func Ref(path routepath.Path) Schema {
 	return Schema{Ref: Reference{path: path}}
 }
 
@@ -174,7 +176,7 @@ func From[T any](_ ...T) Schema {
 	switch t {
 	case reflect.TypeFor[time.Time]():
 		return Schema{Type: String, Format: FormatDateTime}
-	case reflect.TypeFor[httpath.Path]():
+	case reflect.TypeFor[routepath.Path]():
 		return Schema{Type: String, Format: FormatURIReference}
 	}
 
@@ -204,28 +206,28 @@ func From[T any](_ ...T) Schema {
 }
 
 type Schema struct {
-	Ref              Reference         `json:"$ref,omitzero"`
-	Title            string            `json:"title,omitzero"`
-	Description      string            `json:"description,omitzero"`
-	Type             any               `json:"type,omitzero"`
-	Const            any               `json:"const,omitzero"`
-	Format           Format            `json:"format,omitzero"`
-	ContentMediaType mediatypes.Type   `json:"contentMediaType,omitzero"`
-	MinCodepoints    int               `json:"minLength,omitzero"`
-	MaxCodepoints    int               `json:"maxLength,omitzero"`
-	Minimum          *int64            `json:"minimum,omitzero"`
-	Maximum          *int64            `json:"maximum,omitzero"`
-	Pattern          string            `json:"pattern,omitzero"`
-	ReadOnly         bool              `json:"readOnly,omitzero"`
-	Enum             []any             `json:"enum,omitzero"`
-	Default          any               `json:"default,omitzero"`
-	Examples         []any             `json:"examples,omitzero"`
-	Required         []string          `json:"required,omitzero"`
-	Properties       map[string]Schema `json:"properties,omitzero"`
-	OneOf            []Schema          `json:"oneOf,omitzero"`
-	Not              *Schema           `json:"not,omitzero"`
+	Ref                  Reference         `json:"$ref,omitzero"`
+	Title                string            `json:"title,omitzero"`
+	Description          string            `json:"description,omitzero"`
+	Type                 any               `json:"type,omitzero"`
+	Const                any               `json:"const,omitzero"`
+	Format               Format            `json:"format,omitzero"`
+	ContentMediaType     mediatype.Type    `json:"contentMediaType,omitzero"`
+	MinCodepoints        int               `json:"minLength,omitzero"`
+	MaxCodepoints        int               `json:"maxLength,omitzero"`
+	Minimum              *int64            `json:"minimum,omitzero"`
+	Maximum              *int64            `json:"maximum,omitzero"`
+	Pattern              string            `json:"pattern,omitzero"`
+	ReadOnly             bool              `json:"readOnly,omitzero"`
+	Enum                 []any             `json:"enum,omitzero"`
+	Default              any               `json:"default,omitzero"`
+	Examples             []any             `json:"examples,omitzero"`
+	Required             []string          `json:"required,omitzero"`
+	Properties           map[string]Schema `json:"properties,omitzero"`
+	OneOf                []Schema          `json:"oneOf,omitzero"`
+	Not                  *Schema           `json:"not,omitzero"`
 	Items                *Schema           `json:"items,omitzero"`
-	AdditionalProperties *bool `json:"additionalProperties,omitzero"`
+	AdditionalProperties *bool             `json:"additionalProperties,omitzero"`
 	//all codes that are not directly mappable to json keywords
 	XConstraints Constraints `json:"x-constraints,omitzero"`
 }
@@ -320,7 +322,7 @@ func (s Schema) WithItems(item Schema) Schema {
 	return s
 }
 
-func (s Schema) WithItemsRef(path httpath.Path) Schema {
+func (s Schema) WithItemsRef(path routepath.Path) Schema {
 	s.Items = &Schema{Ref: Reference{path: path}}
 	return s
 }
@@ -330,12 +332,12 @@ func (s Schema) AsReadOnly() Schema {
 	return s
 }
 
-func (s Schema) WithRef(path httpath.Path) Schema {
+func (s Schema) WithRef(path routepath.Path) Schema {
 	s.Ref = Reference{path: path}
 	return s
 }
 
-func (s Schema) WithContentMediaType(typ mediatypes.Type) Schema {
+func (s Schema) WithContentMediaType(typ mediatype.Type) Schema {
 	s.ContentMediaType = typ
 	return s
 }

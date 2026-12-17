@@ -3,13 +3,14 @@ package texts
 import (
 	"bytes"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/weblinking"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/weblinking"
 
 	"golang.org/x/text/language"
 )

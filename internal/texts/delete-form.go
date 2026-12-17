@@ -2,15 +2,18 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
 	_ "embed"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 var (
@@ -18,13 +21,13 @@ var (
 	deleteFormPartialTemplate string
 	//go:embed delete-form.html
 	deleteFormTemplate    string
-	DeleteFormPathPattern httpath.PathTemplate = ItemPathPattern.Join("delete")
+	DeleteFormPathPattern routepath.Template = ItemPathPattern.MustJoin("delete")
 )
 
 type deleteFormData struct {
 	ID         catalog.DocumentID
 	Name       constraints.Label
-	ETagStrong conditional.ETagStrong
+	ETagStrong conditional.StrongETag
 }
 
 func (h *handler) initDeleteForm(base *ui.BaseTemplates) (err error) {
@@ -49,7 +52,7 @@ func (h *handler) deleteForm(w http.ResponseWriter, r *http.Request) {
 	var output []byte
 	var err error
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		T := i18n.Func(langTag)
 		output, err = ui.BufferHTML(h.deleteFormTemplate[langTag],
 			struct {
@@ -80,9 +83,9 @@ func (h *handler) deleteForm(w http.ResponseWriter, r *http.Request) {
 
 	transport.SetHeaders(w.Header(), metaDeleteForm.GetHeaders(responseType))
 	w.Header().Set("Link", links.String())
-	etagWeak := conditional.GetEtagWeak(output)
-	w.Header().Set("ETag", conditional.ETag(etagWeak))
-	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+	etagWeak := conditional.WeakETagFromBytes(output)
+	w.Header().Set("ETag", etagWeak.String())
+	if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak) {
 		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
@@ -99,6 +102,6 @@ func (h *handler) deleteFormOptions(w http.ResponseWriter, r *http.Request) {
 	metaDeleteForm := h.meta.Must(DeleteFormPathPattern, langTag, itemParams(docID))
 
 	transport.SetHeaders(w.Header(), metaDeleteForm.OptionsHeaders())
-	w.Header().Set("Link", metaDeleteForm.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	w.Header().Set("Link", metaDeleteForm.Links(mediatype.Type{}, itemExpand(doc)).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }

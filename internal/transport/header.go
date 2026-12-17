@@ -1,10 +1,11 @@
 package transport
 
 import (
-	"customcomplete/internal/mediatypes"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 // appends a header name to Vary only if it is not already present.
@@ -16,7 +17,7 @@ func SetAllowRead(w http.ResponseWriter) {
 	w.Header().Set("Allow", strings.Join([]string{http.MethodGet, http.MethodHead, http.MethodOptions}, ", "))
 }
 
-func SetContentType(w http.ResponseWriter, mt mediatypes.Type) {
+func SetContentType(w http.ResponseWriter, mt mediatype.Type) {
 	w.Header().Set("Content-Type", mt.String())
 }
 

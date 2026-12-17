@@ -2,62 +2,63 @@ package schema
 
 import (
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 var (
-	meta = map[mediatypes.Type]TypeMeta{
-		mediatypes.JSON: {
+	meta = map[mediatype.Type]TypeMeta{
+		mediatype.JSON: {
 			Label:     "JSON",
 			Extension: "json",
 		},
-		mediatypes.OpenAPIJSON: {
+		mediatype.OpenAPIJSON: {
 			Label:     "OpenAPI (JSON)",
 			Extension: "openapi.json",
 		},
-		mediatypes.LinksetJSON: {
+		mediatype.LinksetJSON: {
 			Label:     "Linkset (JSON)",
 			Extension: "linkset.json",
 		},
-		mediatypes.MergePatchJSON: {
+		mediatype.MergePatchJSON: {
 			Label:     "JSON Merge Patch",
 			Extension: "merge-patch.json",
 		},
-		mediatypes.ProblemJSON: {
+		mediatype.ProblemJSON: {
 			Label:     "Problem Details (JSON)",
 			Extension: "problem.json",
 		},
-		mediatypes.SchemaJSON: {
+		mediatype.SchemaJSON: {
 			Label:     "JSON Schema",
 			Extension: "schema.json",
 		},
-		mediatypes.HTML: {
+		mediatype.HTML: {
 			Label:     "HTML",
 			Extension: "html",
 		},
-		mediatypes.Markdown: {
+		mediatype.Markdown: {
 			Label:     "Markdown",
 			Extension: "md",
 		},
-		mediatypes.Linkset: {
+		mediatype.Linkset: {
 			Label:     "Linkset",
 			Extension: "linkset.txt",
 		},
-		mediatypes.MultipartForm: {
+		mediatype.MultipartForm: {
 			Label:     "Multipart form data",
 			Extension: "multipart",
 		},
-		mediatypes.TextEventStream: {
+		mediatype.TextEventStream: {
 			Label:     "Server-Sent Events (SSE)",
 			Extension: "sse.txt",
 		},
-		mediatypes.TextPlain: {
+		mediatype.TextPlain: {
 			Label:     "Plain Text",
 			Extension: "txt",
 		},
-		mediatypes.URLEncoded: {
+		mediatype.URLEncoded: {
 			Label:     "URL-encoded form",
 			Extension: "urlencoded.txt",
 		},
@@ -69,7 +70,7 @@ type TypeMeta struct {
 	Extension string
 }
 
-func Meta(langTag language.Tag, mediaType mediatypes.Type) (TypeMeta, bool) {
+func Meta(langTag language.Tag, mediaType mediatype.Type) (TypeMeta, bool) {
 	meta, ok := meta[mediaType]
 	if !ok || langTag == language.English {
 		return meta, ok
@@ -78,17 +79,17 @@ func Meta(langTag language.Tag, mediaType mediatypes.Type) (TypeMeta, bool) {
 	T := i18n.Func(langTag)
 
 	switch mediaType {
-	case mediatypes.TextPlain:
+	case mediatype.TextPlain:
 		return TypeMeta{
 			Label:     T(i18n.CommonTypeLabelPlainText),
 			Extension: meta.Extension,
 		}, ok
-	case mediatypes.MultipartForm:
+	case mediatype.MultipartForm:
 		return TypeMeta{
 			Label:     T(i18n.CommonTypeLabelMultipartForm),
 			Extension: meta.Extension,
 		}, ok
-	case mediatypes.URLEncoded:
+	case mediatype.URLEncoded:
 		return TypeMeta{
 			Label:     T(i18n.CommonTypeLabelURLEncodedForm),
 			Extension: meta.Extension,

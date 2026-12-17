@@ -6,7 +6,6 @@ import (
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/docs"
 	"customcomplete/internal/home"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
 	"customcomplete/internal/routes"
@@ -16,7 +15,6 @@ import (
 	"customcomplete/internal/texts"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +25,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 func TestCreateToSuggestionsFlow(t *testing.T) {
@@ -142,7 +142,7 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 			target := routes.SuggestionsPath.URL()
 			target.RawQuery = query.Encode()
 			r := httptest.NewRequest("GET", target.String(), nil)
-			r.Header.Add("Accept", mediatypes.LinksetJSON.String())
+			r.Header.Add("Accept", mediatype.LinksetJSON.String())
 			mux.ServeHTTP(rec, r)
 			var body struct {
 				Linkset []struct {
@@ -154,7 +154,7 @@ func TestCreateToSuggestionsFlow(t *testing.T) {
 			}
 			if rec.Code != http.StatusOK {
 				t.Fatalf(`received status %d for suggestions for "%s"`, rec.Code, context)
-			} else if rec.Header().Get("Content-Type") != mediatypes.LinksetJSON.String() {
+			} else if rec.Header().Get("Content-Type") != mediatype.LinksetJSON.String() {
 				t.Fatalf(`received content type %s for suggestions for "%s"`, rec.Header().Get("Content-Type"), context)
 			} else if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("unmarshal body %q: %v", rec.Body.String(), err)
@@ -184,7 +184,7 @@ func TestMainMuxVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse origin: %v", err)
 	}
-	weblinking.Init(origin)
+	routes.InitOrigin(origin)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	readWrite, err := store.GetReadWrite(dbPath)
@@ -272,7 +272,7 @@ func TestMainMuxVerify(t *testing.T) {
 
 	rootHandler := transport.NegotiateLanguage(mainMux)
 	rootReq := httptest.NewRequest(http.MethodGet, "/", nil)
-	rootReq.Header.Set("Accept", mediatypes.HTML.String())
+	rootReq.Header.Set("Accept", mediatype.HTML.String())
 	rootRec := httptest.NewRecorder()
 	rootHandler.ServeHTTP(rootRec, rootReq)
 	if rootRec.Code != http.StatusOK {

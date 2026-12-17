@@ -16,7 +16,6 @@ import (
 	"customcomplete/internal/texts"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"customcomplete/static"
 	_ "embed"
 	"flag"
@@ -69,7 +68,7 @@ func main() {
 	}
 	origin := &url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}
 
-	weblinking.Init(origin)
+	routes.InitOrigin(origin)
 
 	if readWrite, err = store.GetReadWrite(*dbPath); err != nil {
 		log.Fatal(err)

@@ -3,21 +3,25 @@ package texts
 import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -26,8 +30,8 @@ import (
 var (
 	//go:embed item.html
 	templateItem    string
-	ItemPathPattern httpath.PathTemplate = routes.TextsItemPattern
-	ItemSchemaPath  httpath.Path         = schemaPath.Join("item")
+	ItemPathPattern routepath.Template = routes.TextsItemPattern
+	ItemSchemaPath  routepath.Path     = schemaPath.MustJoin("item")
 )
 
 type itemData struct {
@@ -73,21 +77,21 @@ func (h *handler) initItem(base *ui.BaseTemplates) (err error) {
 	return
 }
 
-func itemParams(docID catalog.DocumentID) map[httpath.PathParam]string {
-	return map[httpath.PathParam]string{
+func itemParams(docID catalog.DocumentID) map[routepath.Param]string {
+	return map[routepath.Param]string{
 		textID: strconv.FormatInt(int64(docID), 10),
 	}
 }
 
-func itemExpand(doc catalog.Document) map[httpath.Pattern][]meta.LinkExpand {
-	return map[httpath.Pattern][]meta.LinkExpand{
+func itemExpand(doc catalog.Document) map[routepath.Pattern][]meta.LinkExpand {
+	return map[routepath.Pattern][]meta.LinkExpand{
 		ItemPathPattern: {{Title: string(doc.Name)}},
 	}
 }
 
-func itemLinksWithSearch(item meta.Instance, responseType mediatypes.Type, langTag language.Tag, doc catalog.Document) weblinking.Links {
+func itemLinksWithSearch(item meta.Instance, responseType mediatype.Type, langTag language.Tag, doc catalog.Document) weblinking.Links {
 	if doc.Status == catalog.StatusComplete {
-		return item.Links(responseType, map[httpath.Pattern][]meta.LinkExpand{
+		return item.Links(responseType, map[routepath.Pattern][]meta.LinkExpand{
 			routes.SuggestionsPath: {{Title: i18n.Translate(langTag, i18n.SuggestionsTitleFilteredTextID, doc.Name)}},
 		})
 	}
@@ -113,7 +117,7 @@ func (h *handler) item(w http.ResponseWriter, r *http.Request) {
 		cookieConsumed bool
 	)
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		var banner ui.Banner
 		var errsUI ui.Errors
 		var flash flashName
@@ -133,17 +137,17 @@ func (h *handler) item(w http.ResponseWriter, r *http.Request) {
 			banner = ui.Banner{Kind: ui.BannerSuccess, Message: metaItem.ModifiedSuccess()}
 		}
 		if output, err = h.bufferItemHTML(langTag, docID, doc, errsUI, banner); err == nil && !cookieConsumed {
-			etagWeak := conditional.GetEtagWeak(output)
-			w.Header().Set("ETag", conditional.ETag(etagWeak))
-			notModified = conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak)
+			etagWeak := conditional.WeakETagFromBytes(output)
+			w.Header().Set("ETag", etagWeak.String())
+			notModified = conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak)
 		}
-	case mediatypes.JSON:
+	case mediatype.JSON:
 		etagStrong := itemETagStrong(doc)
-		notModified = conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagStrong)
+		notModified = conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagStrong)
 		if notModified {
-			w.Header().Set("ETag", conditional.ETag(etagStrong))
+			w.Header().Set("ETag", etagStrong.String())
 		} else if output, err = json.Marshal(newItemData(doc)); err == nil {
-			w.Header().Set("ETag", conditional.ETag(etagStrong))
+			w.Header().Set("ETag", etagStrong.String())
 		}
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
@@ -176,7 +180,7 @@ func (h *handler) itemOptions(w http.ResponseWriter, r *http.Request) {
 	item := h.meta.Must(ItemPathPattern, langTag, itemParams(docID))
 
 	transport.SetHeaders(w.Header(), item.OptionsHeaders())
-	w.Header().Set("Link", itemLinksWithSearch(item, mediatypes.Type{}, langTag, doc).String())
+	w.Header().Set("Link", itemLinksWithSearch(item, mediatype.Type{}, langTag, doc).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
@@ -190,7 +194,7 @@ func (h *handler) bufferItemHTML(langTag language.Tag, docID catalog.DocumentID,
 		Status       StatusData
 		FileSizeFmt  string
 		WordCountFmt string
-		ETagStrong   conditional.ETagStrong
+		ETagStrong   conditional.StrongETag
 		ID           catalog.DocumentID
 	}{
 		Base: ui.BaseDataHTML{
@@ -200,7 +204,7 @@ func (h *handler) bufferItemHTML(langTag language.Tag, docID catalog.DocumentID,
 			Errors:          errsUI,
 			Banner:          banner,
 			Breadcrumbs:     item.Ancestors(),
-			Links:           itemLinksWithSearch(item, mediatypes.HTML, langTag, doc),
+			Links:           itemLinksWithSearch(item, mediatype.HTML, langTag, doc),
 		},
 		itemData:     newItemData(doc),
 		Status:       newStatusData(doc.Status, getStatusTranslation(doc.Status, langTag)),
@@ -222,8 +226,8 @@ func getWordcountFmt(wordcount int64, langTag language.Tag) string {
 // Verify at startup that itemData is valid for gob/ETag encoding
 var _ = itemETagStrong(catalog.Document{})
 
-func itemETagStrong(doc catalog.Document) conditional.ETagStrong {
-	etagStrong, err := conditional.GetEtagStrong(newItemData(doc))
+func itemETagStrong(doc catalog.Document) conditional.StrongETag {
+	etagStrong, err := conditional.StrongETagFromValue(newItemData(doc))
 	if err != nil {
 		panic(err)
 	}

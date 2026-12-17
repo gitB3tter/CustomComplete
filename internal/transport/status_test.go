@@ -1,15 +1,18 @@
 package transport
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -68,25 +71,25 @@ func TestProblemGenericSchema(t *testing.T) {
 }
 
 func TestNegotiateGet(t *testing.T) {
-	parentPat := httpath.MustPath("/items")
-	itemTmpl := httpath.MustPathTemplate("/items/{id}")
+	parentPat := routepath.MustPath("/items")
+	itemTmpl := routepath.MustTemplate("/items/{id}")
 	constText := func(s string) i18n.TranslateFuncNoArgs {
 		return func(language.Tag) string { return s }
 	}
 	parentRes, err := meta.NewResource(parentPat, nil, constText("Items"), constText("Items desc"), meta.Get{
-		Responses: meta.Responses{{Type: mediatypes.HTML}},
-	}, nil, meta.ResourceConfig{DocPath: httpath.MustPath("/docs/items")})
+		Responses: meta.Responses{{Type: mediatype.HTML}},
+	}, nil, meta.ResourceConfig{DocPath: routepath.MustPath("/docs/items")})
 	if err != nil {
 		t.Fatalf("NewResource(parent): %v", err)
 	}
 	itemRes, err := meta.NewResource(
 		itemTmpl,
-		map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+		map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 		constText("Item"),
 		constText("Item desc"),
-		meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}, {Type: mediatypes.JSON}}},
+		meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}, {Type: mediatype.JSON}}},
 		meta.Links{meta.NewMetaLink(weblinking.Up, parentPat, constText("Items"))},
-		meta.ResourceConfig{DocPath: httpath.MustPath("/docs/items/item")},
+		meta.ResourceConfig{DocPath: routepath.MustPath("/docs/items/item")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(item): %v", err)
@@ -96,11 +99,11 @@ func TestNegotiateGet(t *testing.T) {
 	t.Run("negotiates language and media type with parent escape", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/items/1", nil)
 		req = req.WithContext(i18n.WithLangTag(req.Context(), language.German))
-		req.Header.Set("Accept", mediatypes.JSON.String())
+		req.Header.Set("Accept", mediatype.JSON.String())
 		rec := httptest.NewRecorder()
 
 		langTag, respType, escape, ok := NegotiateMeta(rec, req, m, itemTmpl)
-		if !ok || langTag != language.German || respType != mediatypes.JSON || escape.Target() != "/items" {
+		if !ok || langTag != language.German || respType != mediatype.JSON || escape.Target() != "/items" {
 			t.Fatalf("NegotiateGet = (%v, %v, %+v, %v), want (de, application/json, /items, true)", langTag, respType, escape, ok)
 		}
 	})

@@ -2,29 +2,32 @@ package transport
 
 import (
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"net/http"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 // RFC 9457 Problem Details (+ optional field-errors extension)
 type Problem struct {
-	Type   httpath.Path `json:"type,omitzero"`
-	Title  string       `json:"title,omitempty"`
-	Detail string       `json:"detail,omitempty"`
-	Errors errs.Fields  `json:"errors,omitempty"`
+	Type   routepath.Path `json:"type,omitzero"`
+	Title  string         `json:"title,omitempty"`
+	Detail string         `json:"detail,omitempty"`
+	Errors errs.Fields    `json:"errors,omitempty"`
 }
 
 var (
-	ProblemErrorsPath  httpath.Path = routes.DocsPath.Join("problems", "errors")
-	ProblemGenericPath httpath.Path = routes.DocsPath.Join("problems", "generic")
+	ProblemErrorsPath  routepath.Path = routes.DocsPath.MustJoin("problems", "errors")
+	ProblemGenericPath routepath.Path = routes.DocsPath.MustJoin("problems", "generic")
 )
 
 func ProblemsErrorsSchema(langTag language.Tag) schema.Root {
@@ -81,7 +84,7 @@ func ProblemFieldError(langTag language.Tag, errsField errs.Fields, detail strin
 }
 
 // SchemaPath returns the JSON Schema path describing p.
-func (p Problem) SchemaPath() httpath.Path {
+func (p Problem) SchemaPath() routepath.Path {
 	if !p.Type.IsZero() {
 		return p.Type
 	}
@@ -92,7 +95,7 @@ func (p Problem) SchemaPath() httpath.Path {
 func (p Problem) DescribedBy(langTag language.Tag) weblinking.Link {
 	return weblinking.New(weblinking.DescribedBy, p.SchemaPath().URL()).
 		WithTitle(i18n.Translate(langTag, i18n.NavigationDocsSchemas)).
-		WithType(mediatypes.SchemaJSON)
+		WithType(mediatype.SchemaJSON)
 }
 
 // String formats the non-empty problem fields as newline-separated text.
@@ -129,8 +132,8 @@ func (p Problem) PlainText(status int, langTag language.Tag) string {
 	return heading + "\n" + body
 }
 
-func ProblemSchemas() map[httpath.Path]schema.RootFunc {
-	return map[httpath.Path]schema.RootFunc{
+func ProblemSchemas() map[routepath.Path]schema.RootFunc {
+	return map[routepath.Path]schema.RootFunc{
 		ProblemGenericPath: ProblemGenericSchema,
 		ProblemErrorsPath:  ProblemsErrorsSchema,
 		errs.SchemaPath:    errs.Schema,

@@ -3,6 +3,7 @@ module customcomplete
 go 1.26.10
 
 require (
+	github.com/gitB3tter/httpkit v0.1.0
 	golang.org/x/text v0.42.0
 	modernc.org/sqlite v1.60.1
 )

@@ -2,9 +2,7 @@ package meta
 
 import (
 	"customcomplete/internal/cache"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
 	"errors"
 	"fmt"
@@ -12,6 +10,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -44,7 +48,7 @@ func (r Resource) Get() Get {
 }
 
 type Error struct {
-	Schema      httpath.Path
+	Schema      routepath.Path
 	Description i18n.TranslateFuncNoArgs
 }
 
@@ -60,7 +64,7 @@ type QueryParam struct {
 	Schema      schema.Schema
 	Description i18n.TranslateFuncNoArgs
 	Required    bool
-	Accepts     []httpath.Pattern
+	Accepts     []routepath.Pattern
 }
 
 func (get Get) QueryParam(name string) (QueryParam, bool) {
@@ -72,7 +76,7 @@ func (get Get) QueryParam(name string) (QueryParam, bool) {
 	return QueryParam{}, false
 }
 
-func (get Get) ResponseTypes() (responsetypes mediatypes.Types) {
+func (get Get) ResponseTypes() (responsetypes mediatype.Types) {
 	for _, response := range get.Responses {
 		responsetypes = append(responsetypes, response.Type)
 	}
@@ -83,7 +87,7 @@ func (get Get) MaxContentSize() int64 {
 	return get.Responses[0].Schema(language.English).XConstraints.MaxBytes
 }
 
-func (get Get) CacheControlFor(typ mediatypes.Type) cache.Control {
+func (get Get) CacheControlFor(typ mediatype.Type) cache.Control {
 	for _, response := range get.Responses {
 		if response.Type == typ && response.CacheControl != "" {
 			return response.CacheControl
@@ -93,7 +97,7 @@ func (get Get) CacheControlFor(typ mediatypes.Type) cache.Control {
 }
 
 type Response struct {
-	Type         mediatypes.Type
+	Type         mediatype.Type
 	Schema       schema.RootFunc
 	CacheControl cache.Control
 	EtagStrong   bool
@@ -101,7 +105,7 @@ type Response struct {
 
 type Responses []Response
 
-func (r Responses) Schema(typ mediatypes.Type) schema.RootFunc {
+func (r Responses) Schema(typ mediatype.Type) schema.RootFunc {
 	for _, response := range r {
 		if response.Type == typ {
 			return response.Schema
@@ -111,11 +115,11 @@ func (r Responses) Schema(typ mediatypes.Type) schema.RootFunc {
 }
 
 type Post struct {
-	Requests             map[mediatypes.Type]schema.RootFunc
+	Requests             map[mediatype.Type]schema.RootFunc
 	MaxContentSize       int64
-	Preferences          Preferences
+	Preferences          prefer.Preferences
 	SuccessStatus        int
-	Resource             httpath.Pattern
+	Resource             routepath.Pattern
 	PreconditionRequired bool
 }
 
@@ -140,14 +144,14 @@ func (post Post) validate() error {
 	return nil
 }
 
-func (post Post) ContentTypes() mediatypes.Types {
-	return mediatypes.Types(slices.Collect(maps.Keys(post.Requests))).Sorted()
+func (post Post) ContentTypes() mediatype.Types {
+	return mediatype.Types(slices.Collect(maps.Keys(post.Requests))).Sorted()
 }
 
 type Patch struct {
-	ContentTypes         mediatypes.Types
+	ContentTypes         mediatype.Types
 	MaxContentSize       int64
-	Preferences          Preferences
+	Preferences          prefer.Preferences
 	PreconditionRequired bool
 }
 
@@ -171,8 +175,8 @@ type Put struct {
 }
 
 type Delete struct {
-	Fallback             httpath.Pattern
-	Redirect             httpath.Pattern
+	Fallback             routepath.Pattern
+	Redirect             routepath.Pattern
 	PreconditionRequired bool
 	Success              i18n.TranslateFuncNoArgs
 }

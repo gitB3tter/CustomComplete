@@ -1,15 +1,19 @@
 package texts
 
 import (
-	"customcomplete/internal/conditional"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -17,7 +21,7 @@ import (
 var (
 	//go:embed create-form.html
 	createFormTemplate string
-	CreateFormPath     httpath.Path = CollectionPath.Join("new")
+	CreateFormPath     routepath.Path = CollectionPath.MustJoin("new")
 )
 
 func (h *handler) initCreateForm(base *ui.BaseTemplates) (err error) {
@@ -42,7 +46,7 @@ func (h *handler) createForm(w http.ResponseWriter, r *http.Request) {
 	var output []byte
 	var err error
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		output, err = h.bufferCreateForm(langTag, newFormData(userData, langTag), nil, ui.Banner{})
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
@@ -53,10 +57,10 @@ func (h *handler) createForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	transport.SetHeaders(w.Header(), m.GetHeaders(responseType))
-	etagWeak := conditional.GetEtagWeak(output)
-	w.Header().Set("ETag", conditional.ETag(etagWeak))
+	etagWeak := conditional.WeakETagFromBytes(output)
+	w.Header().Set("ETag", etagWeak.String())
 	w.Header().Set("Link", m.Links(responseType, nil).String())
-	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+	if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak) {
 		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
@@ -84,7 +88,7 @@ func (h *handler) bufferCreateForm(langTag language.Tag, formdata formData, errs
 			Errors:          errsUI,
 			ErrorSummary:    true,
 			Back:            metaCreateForm.Escape(),
-			Links:           metaCreateForm.Links(mediatypes.HTML, nil),
+			Links:           metaCreateForm.Links(mediatype.HTML, nil),
 		},
 		formData: formdata,
 		ClientSuccess: ui.Banner{
@@ -101,6 +105,6 @@ func (h *handler) bufferCreateForm(langTag language.Tag, formdata formData, errs
 func (h *handler) createFormOptions(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(CreateFormPath, i18n.LangTagFromContext(r.Context()), nil)
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, nil).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }

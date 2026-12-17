@@ -3,12 +3,13 @@ package ui
 import (
 	"bytes"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"fmt"
 	"html/template"
 	"log"
 	"net/url"
+
+	"github.com/gitB3tter/httpkit/weblinking"
 
 	"golang.org/x/text/language"
 )

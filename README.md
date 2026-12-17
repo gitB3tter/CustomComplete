@@ -309,7 +309,7 @@ Content-Type: application/vnd.oai.openapi+json
 
 ## Design
 
-- **Go & SQLite:** Built on the Go standard library. Uses any SQLite driver conforming to `database/sql` (configurable via build tags).
+- **Go & SQLite:** Built on the Go standard library and [httpkit](https://github.com/gitB3tter/httpkit) (HTTP semantics primitives extracted from this project: `mediatype`, `weblinking`, `conditional`, `prefer`, `routepath`). Uses any SQLite driver conforming to `database/sql` (configurable via build tags).
 
 - **Content Negotiation:** Support for `text/html`, `text/markdown` (resource docs), `application/json`, and linksets (`application/linkset`, `application/linkset+json`).
 
@@ -337,7 +337,7 @@ Each resource package declares its routes and HTTP metadata — supported respon
 
 ```mermaid
 flowchart LR
-    HP["internal/httpath\nPaths & PathTemplates"] --> M["internal/meta\nResource Registry"]
+    HP["httpkit/routepath\nPaths & Templates"] --> M["internal/meta\nResource Registry"]
     S["internal/schema\nGo-defined JSON Schemas"] --> M
     M --> V["Startup Verification\n of Meta + Mux"]
     M --> R["Runtime HTTP & Hypermedia\nMiddleware, Headers, Links"]
@@ -354,7 +354,7 @@ From the merged `meta.Meta` registry, as single source of truth, four things are
 
 **Starting points in the codebase:**
 - [`cmd/main.go`](cmd/main.go) — linear startup, `MergeMeta`, route registration, and `Mux.Verify`
-- [`internal/httpath`](internal/httpath) — sealed `Pattern` interface separating static `Path` from parameterized `PathTemplate` for route registration and interlinking, preventing unexpanded templates from leaking into URLs or `Link` headers
+- [`httpkit`](https://github.com/gitB3tter/httpkit) — extracted HTTP semantics packages (`mediatype`, `weblinking`, `conditional`, `prefer`, `routepath`)
 - [`internal/meta`](internal/meta) — single-source resource metadata and typed request helpers
 - [`internal/transport/mux.go`](internal/transport/mux.go) — metadata-driven registration, body limits, and startup `Verify`
 - [`internal/docs`](internal/docs) & [`internal/schema`](internal/schema) — generated HTML/Markdown docs, JSON Schemas, and OpenAPI 3.1

@@ -3,25 +3,30 @@ package texts
 import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 func Meta() (meta.Resources, error) {
 
-	collectionDocPath := routes.DocsPath.Join("texts")
+	collectionDocPath := routes.DocsPath.MustJoin("texts")
 
-	itemPathParams := map[httpath.PathParam]schema.Schema{
+	itemPathParams := map[routepath.Param]schema.Schema{
 		textID: new(catalog.DocumentID).Schema(),
 	}
 
@@ -45,9 +50,9 @@ func Meta() (meta.Resources, error) {
 			T(i18n.TextsCollectionMetaDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML},
-					{Type: mediatypes.LinksetJSON},
-					{Type: mediatypes.Linkset},
+					{Type: mediatype.HTML},
+					{Type: mediatype.LinksetJSON},
+					{Type: mediatype.Linkset},
 				},
 				CacheControl: cache.NoCache,
 			},
@@ -72,13 +77,13 @@ func Meta() (meta.Resources, error) {
 				DocPath:         collectionDocPath,
 				ModifiedSuccess: T(i18n.TextsCreateFlashSuccess),
 				Post: &meta.Post{
-					Requests: map[mediatypes.Type]schema.RootFunc{
-						mediatypes.MultipartForm: createSchema,
+					Requests: map[mediatype.Type]schema.RootFunc{
+						mediatype.MultipartForm: createSchema,
 					},
 					MaxContentSize: maxPayloadSize,
-					Preferences: meta.Preferences{
-						meta.ReturnMinimal,
-						meta.ReturnRepresentation,
+					Preferences: prefer.Preferences{
+						prefer.ReturnMinimal,
+						prefer.ReturnRepresentation,
 					},
 					SuccessStatus: http.StatusCreated,
 					Resource:      ItemPathPattern,
@@ -93,7 +98,7 @@ func Meta() (meta.Resources, error) {
 			T(i18n.NavigationTextsCreateForm),
 			T(i18n.TextsCreateFormMetaDescription),
 			meta.Get{
-				Responses:    meta.Responses{{Type: mediatypes.HTML}},
+				Responses:    meta.Responses{{Type: mediatype.HTML}},
 				CacheControl: cache.NoCache,
 				QueryParams: []meta.QueryParam{
 					{
@@ -111,7 +116,7 @@ func Meta() (meta.Resources, error) {
 				),
 			},
 			meta.ResourceConfig{
-				DocPath: collectionDocPath.Join("create-form"),
+				DocPath: collectionDocPath.MustJoin("create-form"),
 			},
 		),
 	)
@@ -123,8 +128,8 @@ func Meta() (meta.Resources, error) {
 			T(i18n.TextsItemDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML},
-					{Type: mediatypes.JSON, Schema: ItemSchema, EtagStrong: true},
+					{Type: mediatype.HTML},
+					{Type: mediatype.JSON, Schema: ItemSchema, EtagStrong: true},
 				},
 				CacheControl: cache.NoCache,
 			},
@@ -155,7 +160,7 @@ func Meta() (meta.Resources, error) {
 					T(i18n.DocsDocTextsItemRelEditForm),
 				),
 				meta.NewMetaLink(
-					weblinking.DeleteForm,
+					routes.RelDeleteForm,
 					DeleteFormPathPattern,
 					T(i18n.DocsDocTextsItemRelDeleteForm),
 				),
@@ -166,28 +171,28 @@ func Meta() (meta.Resources, error) {
 				).WithSelfAsQuery("source").Conditional(),
 			},
 			meta.ResourceConfig{
-				DocPath:         collectionDocPath.Join("item"),
+				DocPath:         collectionDocPath.MustJoin("item"),
 				ModifiedSuccess: T(i18n.TextsUpdateFlashSuccess),
 				Post: &meta.Post{
-					Requests: map[mediatypes.Type]schema.RootFunc{
-						mediatypes.MultipartForm: updateSchema,
+					Requests: map[mediatype.Type]schema.RootFunc{
+						mediatype.MultipartForm: updateSchema,
 					},
 					MaxContentSize: maxPayloadSize,
-					Preferences: meta.Preferences{
-						meta.ReturnMinimal,
-						meta.ReturnRepresentation,
+					Preferences: prefer.Preferences{
+						prefer.ReturnMinimal,
+						prefer.ReturnRepresentation,
 					},
 					SuccessStatus:        http.StatusOK,
 					PreconditionRequired: true,
 				},
 				Patch: &meta.Patch{
-					ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+					ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 					MaxContentSize: transport.MB(1),
-					Preferences: meta.Preferences{
-						meta.ReturnMinimal,
-						meta.ReturnRepresentation,
-						meta.HandlingLenient,
-						meta.HandlingStrict,
+					Preferences: prefer.Preferences{
+						prefer.ReturnMinimal,
+						prefer.ReturnRepresentation,
+						prefer.HandlingLenient,
+						prefer.HandlingStrict,
 					},
 					PreconditionRequired: true,
 				},
@@ -207,7 +212,7 @@ func Meta() (meta.Resources, error) {
 			T(i18n.NavigationDocsTextsEditForm),
 			T(i18n.TextsEditFormDescription),
 			meta.Get{
-				Responses:    meta.Responses{{Type: mediatypes.HTML}},
+				Responses:    meta.Responses{{Type: mediatype.HTML}},
 				CacheControl: cache.NoCache,
 			},
 			meta.Links{
@@ -223,7 +228,7 @@ func Meta() (meta.Resources, error) {
 				),
 			},
 			meta.ResourceConfig{
-				DocPath: collectionDocPath.Join("edit-form"),
+				DocPath: collectionDocPath.MustJoin("edit-form"),
 			},
 		),
 	)
@@ -234,7 +239,7 @@ func Meta() (meta.Resources, error) {
 			T(i18n.NavigationDocsTextsDeleteForm),
 			T(i18n.TextsDeleteFormDescription),
 			meta.Get{
-				Responses:    meta.Responses{{Type: mediatypes.HTML}},
+				Responses:    meta.Responses{{Type: mediatype.HTML}},
 				CacheControl: cache.NoCache,
 			},
 			meta.Links{
@@ -250,11 +255,11 @@ func Meta() (meta.Resources, error) {
 				),
 			},
 			meta.ResourceConfig{
-				DocPath:         collectionDocPath.Join("delete-form"),
+				DocPath:         collectionDocPath.MustJoin("delete-form"),
 				ModifiedSuccess: T(i18n.TextsDeleteSuccess),
 				Post: &meta.Post{
-					Requests: map[mediatypes.Type]schema.RootFunc{
-						mediatypes.URLEncoded: nil,
+					Requests: map[mediatype.Type]schema.RootFunc{
+						mediatype.URLEncoded: nil,
 					},
 					MaxContentSize:       256,
 					SuccessStatus:        http.StatusNoContent,
@@ -273,7 +278,7 @@ func Meta() (meta.Resources, error) {
 			meta.Get{
 				Responses: meta.Responses{
 					{
-						Type: mediatypes.TextPlain,
+						Type: mediatype.TextPlain,
 						Schema: func(langTag language.Tag) schema.Root {
 							return schema.NewRootFrom(FileSchemaPath, fileSchema(langTag))
 						},
@@ -297,7 +302,7 @@ func Meta() (meta.Resources, error) {
 				),
 			},
 			meta.ResourceConfig{
-				DocPath:         collectionDocPath.Join("file"),
+				DocPath:         collectionDocPath.MustJoin("file"),
 				ModifiedSuccess: T(i18n.TextsUpdateFlashSuccess),
 				Put: &meta.Put{
 					PreconditionRequired: true,
@@ -313,9 +318,9 @@ func Meta() (meta.Resources, error) {
 			T(i18n.TextsStatusDescription),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.TextEventStream, CacheControl: cache.NoCache},
-					{Type: mediatypes.HTML},
-					{Type: mediatypes.JSON, Schema: StatusSchema},
+					{Type: mediatype.TextEventStream, CacheControl: cache.NoCache},
+					{Type: mediatype.HTML},
+					{Type: mediatype.JSON, Schema: StatusSchema},
 				},
 				CacheControl: cache.NoStore,
 			},
@@ -332,7 +337,7 @@ func Meta() (meta.Resources, error) {
 				),
 			},
 			meta.ResourceConfig{
-				DocPath: collectionDocPath.Join("status"),
+				DocPath: collectionDocPath.MustJoin("status"),
 			},
 		),
 	)

@@ -4,15 +4,17 @@ import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -31,7 +33,7 @@ func TestProblem(t *testing.T) {
 		gotLink := p.DescribedBy(lang)
 		wantLink := weblinking.New(weblinking.DescribedBy, ProblemGenericPath.URL()).
 			WithTitle(i18n.Translate(lang, i18n.NavigationDocsSchemas)).
-			WithType(mediatypes.SchemaJSON)
+			WithType(mediatype.SchemaJSON)
 		if gotLink.String() != wantLink.String() {
 			t.Errorf("DescribedBy() = %q, want %q", gotLink.String(), wantLink.String())
 		}
@@ -52,7 +54,7 @@ func TestProblem(t *testing.T) {
 		}
 		if got, want := p.DescribedBy(lang).String(), weblinking.New(weblinking.DescribedBy, ProblemErrorsPath.URL()).
 			WithTitle(i18n.Translate(lang, i18n.NavigationDocsSchemas)).
-			WithType(mediatypes.SchemaJSON).String(); got != want {
+			WithType(mediatype.SchemaJSON).String(); got != want {
 			t.Errorf("DescribedBy() = %q, want %q", got, want)
 		}
 
@@ -176,49 +178,49 @@ func TestWriteError(t *testing.T) {
 			problem      Problem
 			status       int
 			links        weblinking.Links
-			wantType     mediatypes.Type
+			wantType     mediatype.Type
 			wantBody     string
 			wantLink     string
 			wantSchemaIn bool
 		}{
 			{
 				name:     "HTML omits describedby and keeps non-zero links",
-				accept:   mediatypes.HTML.String(),
+				accept:   mediatype.HTML.String(),
 				problem:  ProblemGeneric("bad"),
 				status:   http.StatusBadRequest,
 				links:    weblinking.Links{weblinking.Link{}, upLink},
-				wantType: mediatypes.HTML,
+				wantType: mediatype.HTML,
 				wantBody: "<p>bad</p>",
 				wantLink: upLink.String(),
 			},
 			{
 				name:         "ProblemJSON appends ProblemGeneric describedby",
-				accept:       mediatypes.ProblemJSON.String(),
+				accept:       mediatype.ProblemJSON.String(),
 				problem:      ProblemGeneric("bad"),
 				status:       http.StatusBadRequest,
 				links:        weblinking.Links{upLink},
-				wantType:     mediatypes.ProblemJSON,
+				wantType:     mediatype.ProblemJSON,
 				wantBody:     `{"detail":"bad"}`,
 				wantLink:     weblinking.Links{upLink, ProblemGeneric("bad").DescribedBy(lang)}.String(),
 				wantSchemaIn: true,
 			},
 			{
 				name:         "JSON appends ProblemErrors describedby and keeps multiple links",
-				accept:       mediatypes.JSON.String(),
+				accept:       mediatype.JSON.String(),
 				problem:      ProblemFieldError(lang, fields, ""),
 				status:       http.StatusUnprocessableEntity,
 				links:        weblinking.Links{backLink, upLink},
-				wantType:     mediatypes.JSON,
+				wantType:     mediatype.JSON,
 				wantLink:     weblinking.Links{backLink, upLink, ProblemFieldError(lang, fields, "").DescribedBy(lang)}.String(),
 				wantSchemaIn: true,
 			},
 			{
 				name:     "TextPlain omits describedby and deletes stale Link when empty",
-				accept:   mediatypes.TextPlain.String(),
+				accept:   mediatype.TextPlain.String(),
 				problem:  ProblemGeneric("bad"),
 				status:   http.StatusBadRequest,
 				links:    weblinking.Links{weblinking.Link{}},
-				wantType: mediatypes.TextPlain,
+				wantType: mediatype.TextPlain,
 				wantBody: ProblemGeneric("bad").PlainText(http.StatusBadRequest, lang),
 				wantLink: "",
 			},
@@ -258,7 +260,7 @@ func TestWriteError(t *testing.T) {
 		rec.Header().Set("Link", "</stale>; rel=\"self\"")
 		p := ProblemFieldError(lang, fields, "")
 
-		WriteError(rec, newReq(mediatypes.HTML.String()), http.StatusUnprocessableEntity, p, weblinking.Links{upLink}, func(language.Tag) ([]byte, error) {
+		WriteError(rec, newReq(mediatype.HTML.String()), http.StatusUnprocessableEntity, p, weblinking.Links{upLink}, func(language.Tag) ([]byte, error) {
 			return nil, errors.New("template failure")
 		})
 
@@ -289,16 +291,16 @@ func TestWriteError(t *testing.T) {
 			t.Run(tc.method, func(t *testing.T) {
 				req := httptest.NewRequest(tc.method, "/texts", nil)
 				req = req.WithContext(i18n.WithLangTag(req.Context(), lang))
-				req.Header.Set("Accept", mediatypes.ProblemJSON.String())
+				req.Header.Set("Accept", mediatype.ProblemJSON.String())
 				rec := httptest.NewRecorder()
 
-				UnsupportedMediatype(rec, req, upLink, mediatypes.TextPlain, mediatypes.Types{mediatypes.JSON})
+				UnsupportedMediatype(rec, req, upLink, mediatype.TextPlain, mediatype.Types{mediatype.JSON})
 
 				if rec.Code != http.StatusUnsupportedMediaType {
 					t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnsupportedMediaType)
 				}
-				if got := rec.Header().Get(tc.headerName); got != mediatypes.JSON.String() {
-					t.Errorf("%s = %q, want %q", tc.headerName, got, mediatypes.JSON.String())
+				if got := rec.Header().Get(tc.headerName); got != mediatype.JSON.String() {
+					t.Errorf("%s = %q, want %q", tc.headerName, got, mediatype.JSON.String())
 				}
 				wantLink := weblinking.Links{upLink, ProblemGeneric("").DescribedBy(lang)}.String()
 				if got := rec.Header().Get("Link"); got != wantLink {
@@ -314,7 +316,7 @@ func TestWriteError(t *testing.T) {
 
 		t.Run("ProblemJSON", func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			InternalError(rec, newReq(mediatypes.ProblemJSON.String()), errors.New("boom"), upLink)
+			InternalError(rec, newReq(mediatype.ProblemJSON.String()), errors.New("boom"), upLink)
 
 			if rec.Code != http.StatusInternalServerError {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
@@ -335,7 +337,7 @@ func TestWriteError(t *testing.T) {
 
 		t.Run("TextPlain", func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			InternalError(rec, newReq(mediatypes.TextPlain.String()), errors.New("boom"), upLink)
+			InternalError(rec, newReq(mediatype.TextPlain.String()), errors.New("boom"), upLink)
 
 			if rec.Code != http.StatusInternalServerError {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)

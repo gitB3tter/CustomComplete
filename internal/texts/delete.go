@@ -2,15 +2,17 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/errs"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
 
 	"golang.org/x/text/language"
 )
@@ -39,7 +41,7 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	etagStrong := itemETagStrong(doc)
-	if errPrecondition := conditional.ErrPrecondition(etagStrong, ifMatchValues(r)); errPrecondition != nil {
+	if errPrecondition := conditional.IfMatch(ifMatchValues(r), etagStrong); errPrecondition != nil {
 		h.respondDeletePrecondition(w, r, item, docID, doc, errPrecondition, itemEscape)
 		return
 	}

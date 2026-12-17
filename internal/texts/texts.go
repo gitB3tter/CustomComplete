@@ -2,23 +2,27 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -33,9 +37,9 @@ const (
 )
 
 var (
-	schemaPath       httpath.Path      = routes.DocsSchemasPrefix.Join("texts")
-	textID           httpath.PathParam = routes.TextIDParam
-	formFieldIfMatch                   = "If-Match"
+	schemaPath       routepath.Path  = routes.DocsSchemasPrefix.MustJoin("texts")
+	textID           routepath.Param = routes.TextIDParam
+	formFieldIfMatch                 = "If-Match"
 )
 
 type FormUserData struct {
@@ -191,7 +195,7 @@ func parseMultipartFormOrRespond(w http.ResponseWriter, r *http.Request, langTag
 
 func (h *handler) getDocOrRespond(w http.ResponseWriter, r *http.Request, escape weblinking.Link) (docID catalog.DocumentID, doc catalog.Document, proceed bool) {
 	var err error
-	if docID, err = catalog.ParseDocumentID(r.PathValue(string(textID))); err != nil {
+	if docID, err = catalog.ParseDocumentID(r.PathValue(textID.String())); err != nil {
 		transport.NotFound(w, r, escape)
 		return
 	}
@@ -321,7 +325,7 @@ const fileField = "file"
 
 func fileSchema(langTag language.Tag) schema.Schema {
 	return new(catalog.SourceContents).Schema().
-		WithContentMediaType(mediatypes.TextPlain).
+		WithContentMediaType(mediatype.TextPlain).
 		WithMeta(
 			i18n.Translate(langTag, i18n.TextsFieldFile),
 			i18n.Translate(langTag, i18n.TextsFieldFileHint, constraints.MaxFileSizeMB),

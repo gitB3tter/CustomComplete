@@ -2,18 +2,21 @@ package docs
 
 import (
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"net/http"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -60,7 +63,7 @@ func (h *docsHandler) initResources(baseTemplates *ui.BaseTemplates) error {
 					WithTitle(docsTitle(langTag, mp.Title(langTag))),
 				docsLink,
 			}
-			if staticPath, ok := pat.(httpath.Path); ok {
+			if staticPath, ok := pat.(routepath.Path); ok {
 				pageLinks = append(pageLinks,
 					weblinking.New(weblinking.Describes, staticPath.URL()).
 						WithTitle(mp.Title(langTag)),
@@ -69,23 +72,23 @@ func (h *docsHandler) initResources(baseTemplates *ui.BaseTemplates) error {
 			links[langTag] = pageLinks
 		}
 
-		htmlBytes, err := baseTemplates.Prebake(mediatypes.HTML, []string{resourceTmplHTML}, data)
+		htmlBytes, err := baseTemplates.Prebake(mediatype.HTML, []string{resourceTmplHTML}, data)
 		if err != nil {
 			return err
 		}
-		mdBytes, err := baseTemplates.Prebake(mediatypes.Markdown, []string{resourceTmplMD}, data)
+		mdBytes, err := baseTemplates.Prebake(mediatype.Markdown, []string{resourceTmplMD}, data)
 		if err != nil {
 			return err
 		}
 
 		h.cache[mp.DocPath] = transport.NewCachePath(mp.DocPath, escapes, links).
-			With(mediatypes.HTML, htmlBytes).
-			With(mediatypes.Markdown, mdBytes)
+			With(mediatype.HTML, htmlBytes).
+			With(mediatype.Markdown, mdBytes)
 	}
 	return nil
 }
 
-func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern, mp *meta.Resource) resourceDoc {
+func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat routepath.Pattern, mp *meta.Resource) resourceDoc {
 	T := i18n.Func(langTag)
 	homeLink := weblinking.New(weblinking.Up, routes.RootPath.URL()).WithTitle(T(i18n.NavigationHome))
 	docsLink := weblinking.New(weblinking.Up, routes.DocsPath.URL()).WithTitle(T(i18n.NavigationDocumentation))
@@ -95,7 +98,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 	for _, p := range pat.Params() {
 		s := paramSchemas[p]
 		pathParams = append(pathParams, field{
-			Name:        string(p),
+			Name:        p.String(),
 			Required:    T(i18n.CommonYes),
 			Type:        formatSchemaType(s.Type),
 			Constraints: formatConstraints(langTag, s),
@@ -126,7 +129,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 	rels := linkrels{Context: title}
 	for _, l := range mp.Links() {
 		if l.IsExternal() {
-			targetDoc, _ := l.Pattern().(httpath.Path)
+			targetDoc, _ := l.Pattern().(routepath.Path)
 			rels.Links = append(rels.Links, linkrel{
 				Rel:         l.Rel(),
 				RelLink:     extensionRelLink(l.Rel()),
@@ -151,7 +154,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 		var att *attachment
 		if r.Schema != nil {
 			if id := r.Schema(langTag).ID; !id.IsZero() {
-				att = h.attachmentFor(langTag, id, mediatypes.SchemaJSON)
+				att = h.attachmentFor(langTag, id, mediatype.SchemaJSON)
 			}
 		}
 		respTable.Rows = append(respTable.Rows, responseRow{
@@ -181,7 +184,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 				root := fn(langTag)
 				req.Fields = formatFields(langTag, root)
 				if !root.ID.IsZero() {
-					req.Schema = h.attachmentFor(langTag, root.ID, mediatypes.SchemaJSON)
+					req.Schema = h.attachmentFor(langTag, root.ID, mediatype.SchemaJSON)
 				}
 			}
 			op.Requests = append(op.Requests, req)
@@ -207,7 +210,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 				root := fn(langTag)
 				req.Fields = formatFields(langTag, root)
 				if !root.ID.IsZero() {
-					req.Schema = h.attachmentFor(langTag, root.ID, mediatypes.SchemaJSON)
+					req.Schema = h.attachmentFor(langTag, root.ID, mediatype.SchemaJSON)
 				}
 			}
 			op.Requests = append(op.Requests, req)
@@ -230,7 +233,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 				root := r.Schema(langTag)
 				req.Fields = formatFields(langTag, root)
 				if !root.ID.IsZero() {
-					req.Schema = h.attachmentFor(langTag, root.ID, mediatypes.SchemaJSON)
+					req.Schema = h.attachmentFor(langTag, root.ID, mediatype.SchemaJSON)
 				}
 			}
 			op.Requests = append(op.Requests, req)
@@ -254,7 +257,7 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 
 	var spec *attachment
 	if specsPath := h.meta.SpecsPath(); !specsPath.IsZero() {
-		spec = h.attachmentFor(langTag, specsPath, mediatypes.OpenAPIJSON)
+		spec = h.attachmentFor(langTag, specsPath, mediatype.OpenAPIJSON)
 	}
 
 	return resourceDoc{
@@ -277,14 +280,14 @@ func (h *docsHandler) buildResourceDoc(langTag language.Tag, pat httpath.Pattern
 	}
 }
 
-func mediaTypeLabel(langTag language.Tag, typ mediatypes.Type) string {
+func mediaTypeLabel(langTag language.Tag, typ mediatype.Type) string {
 	if tm, ok := schema.Meta(langTag, typ); ok && tm.Label != "" {
 		return tm.Label
 	}
-	return typ.StringNoParams()
+	return typ.Essence()
 }
 
-func (h *docsHandler) attachmentFor(langTag language.Tag, path httpath.Path, mediaType mediatypes.Type) *attachment {
+func (h *docsHandler) attachmentFor(langTag language.Tag, path routepath.Path, mediaType mediatype.Type) *attachment {
 	label := strings.Trim(strings.ReplaceAll(path.String(), "/", "-"), "-")
 	if label == "" {
 		label = "resource"

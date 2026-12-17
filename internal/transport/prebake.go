@@ -2,24 +2,28 @@ package transport
 
 import (
 	"customcomplete/internal/cache"
-	"customcomplete/internal/conditional"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/weblinking"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
 	"time"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-func NewPrebakedContent(b []byte, typ mediatypes.Type) PrebakedContent {
+func NewPrebakedContent(b []byte, typ mediatype.Type) PrebakedContent {
 	return PrebakedContent{
 		body:          b,
-		etag:          conditional.GetEtagStrongBytes(b),
+		etag:          conditional.StrongETagFromBytes(b),
 		contentLength: len(b),
 		contentType:   typ,
 	}
@@ -27,55 +31,55 @@ func NewPrebakedContent(b []byte, typ mediatypes.Type) PrebakedContent {
 
 type PrebakedContent struct {
 	body          []byte
-	etag          conditional.ETagStrong
+	etag          conditional.StrongETag
 	contentLength int
-	contentType   mediatypes.Type
+	contentType   mediatype.Type
 }
 
 func (content PrebakedContent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("ETag", conditional.ETag(content.etag))
-	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), content.etag) {
+	w.Header().Set("ETag", content.etag.String())
+	if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), content.etag) {
 		WriteNoBody(w, http.StatusNotModified)
 		return
 	}
 	Write(r.Context(), w, content.body, content.contentType, http.StatusOK)
 }
 
-func NewCachePath(path httpath.Path, escape map[language.Tag]weblinking.Link, links map[language.Tag]weblinking.Links) (cache PrebakedCachePath) {
+func NewCachePath(path routepath.Path, escape map[language.Tag]weblinking.Link, links map[language.Tag]weblinking.Links) (cache PrebakedCachePath) {
 	cache.path = path
 	cache.escape = escape
 	cache.links = links
-	cache.content = make(map[mediatypes.Type]map[language.Tag]PrebakedContent)
+	cache.content = make(map[mediatype.Type]map[language.Tag]PrebakedContent)
 	return
 }
 
 type PrebakedCachePath struct {
-	content map[mediatypes.Type]map[language.Tag]PrebakedContent
+	content map[mediatype.Type]map[language.Tag]PrebakedContent
 	links   map[language.Tag]weblinking.Links
 	escape  map[language.Tag]weblinking.Link
-	path    httpath.Path
+	path    routepath.Path
 }
 
-func (path PrebakedCachePath) With(typ mediatypes.Type, output map[language.Tag][]byte) PrebakedCachePath {
+func (path PrebakedCachePath) With(typ mediatype.Type, output map[language.Tag][]byte) PrebakedCachePath {
 	path = path.add(output, typ)
 	return path
 }
 
 func (path PrebakedCachePath) WithLinkset(links map[language.Tag]weblinking.Links) (PrebakedCachePath, error) {
-	path.content[mediatypes.Linkset] = make(map[language.Tag]PrebakedContent)
-	path.content[mediatypes.LinksetJSON] = make(map[language.Tag]PrebakedContent)
+	path.content[mediatype.Linkset] = make(map[language.Tag]PrebakedContent)
+	path.content[mediatype.LinksetJSON] = make(map[language.Tag]PrebakedContent)
 	for _, langTag := range i18n.SupportedLanguages {
-		path.content[mediatypes.Linkset][langTag] = NewPrebakedContent([]byte(links[langTag].Linkset()), mediatypes.Linkset)
+		path.content[mediatype.Linkset][langTag] = NewPrebakedContent([]byte(links[langTag].Linkset()), mediatype.Linkset)
 		b, err := links[langTag].MarshalJSON()
 		if err != nil {
 			return PrebakedCachePath{}, err
 		}
-		path.content[mediatypes.LinksetJSON][langTag] = NewPrebakedContent(b, mediatypes.LinksetJSON)
+		path.content[mediatype.LinksetJSON][langTag] = NewPrebakedContent(b, mediatype.LinksetJSON)
 	}
 	return path, nil
 }
 
-func (path PrebakedCachePath) GetSize(typ mediatypes.Type, langTag language.Tag) (int, bool) {
+func (path PrebakedCachePath) GetSize(typ mediatype.Type, langTag language.Tag) (int, bool) {
 	_, ok := path.content[typ]
 	if !ok {
 		return 0, false
@@ -142,7 +146,7 @@ func (path PrebakedCachePath) get(w http.ResponseWriter, r *http.Request) {
 	content.ServeHTTP(w, r)
 }
 
-func (path PrebakedCachePath) add(bakedGood map[language.Tag][]byte, typ mediatypes.Type) PrebakedCachePath {
+func (path PrebakedCachePath) add(bakedGood map[language.Tag][]byte, typ mediatype.Type) PrebakedCachePath {
 	path.content[typ] = make(map[language.Tag]PrebakedContent)
 	for lang, b := range bakedGood {
 		path.content[typ][lang] = NewPrebakedContent(b, typ)
@@ -150,8 +154,8 @@ func (path PrebakedCachePath) add(bakedGood map[language.Tag][]byte, typ mediaty
 	return path
 }
 
-func (path PrebakedCachePath) supportedTypes() mediatypes.Types {
-	return mediatypes.Types(slices.Collect(maps.Keys(path.content))).Sorted()
+func (path PrebakedCachePath) supportedTypes() mediatype.Types {
+	return mediatype.Types(slices.Collect(maps.Keys(path.content))).Sorted()
 }
 
-type PrebakedCache map[httpath.Path]PrebakedCachePath
+type PrebakedCache map[routepath.Path]PrebakedCachePath

@@ -2,23 +2,25 @@ package meta
 
 import (
 	"cmp"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
 	"golang.org/x/text/language"
 )
 
-var defaultRootPath = httpath.MustPath("/")
+var defaultRootPath = routepath.MustPath("/")
 
 // Resources maps URL patterns to resource metadata before merging into a Meta registry.
-type Resources map[httpath.Pattern]*Resource
+type Resources map[routepath.Pattern]*Resource
 
 func (r Resources) Add(resource Resource) (Resources, error) {
 	if _, exists := r[resource.pattern]; exists {
@@ -30,15 +32,15 @@ func (r Resources) Add(resource Resource) (Resources, error) {
 
 // Config configures service-level paths needed by a Meta registry.
 type Config struct {
-	RootPath  httpath.Path
-	SpecsPath httpath.Path
+	RootPath  routepath.Path
+	SpecsPath routepath.Path
 }
 
 // Meta holds the merged set of application resources and service-level path configuration.
 type Meta struct {
 	resources Resources
-	rootPath  httpath.Path
-	specsPath httpath.Path
+	rootPath  routepath.Path
+	specsPath routepath.Path
 }
 
 // NewMeta constructs a Meta registry from cfg and a resource map without cross-resource validation.
@@ -71,12 +73,12 @@ func MergeMeta(cfg Config, sets ...Resources) (Meta, error) {
 	}
 
 	type seenParam struct {
-		pattern httpath.Pattern
+		pattern routepath.Pattern
 		schema  schema.Schema
 	}
-	seenParams := make(map[httpath.PathParam]seenParam)
+	seenParams := make(map[routepath.Param]seenParam)
 
-	seenDocPaths := make(map[httpath.Path]httpath.Pattern)
+	seenDocPaths := make(map[routepath.Path]routepath.Pattern)
 
 	for _, pattern := range sortedPatterns(merged) {
 		resource := merged[pattern]
@@ -140,26 +142,26 @@ func MergeMeta(cfg Config, sets ...Resources) (Meta, error) {
 	return NewMeta(cfg, merged), nil
 }
 
-func (m Meta) Resource(pattern httpath.Pattern) (*Resource, bool) {
+func (m Meta) Resource(pattern routepath.Pattern) (*Resource, bool) {
 	res, ok := m.resources[pattern]
 	return res, ok && res != nil
 }
 
-func (m Meta) MustResource(linkPath httpath.Pattern) *Resource {
+func (m Meta) MustResource(linkPath routepath.Pattern) *Resource {
 	if resource := m.resources[linkPath]; resource != nil {
 		return resource
 	}
 	panic(fmt.Sprintf("no meta-resource for %s", linkPath))
 }
 
-func (m Meta) RootPath() httpath.Path {
+func (m Meta) RootPath() routepath.Path {
 	if m.rootPath.IsZero() {
 		return defaultRootPath
 	}
 	return m.rootPath
 }
 
-func (m Meta) SpecsPath() httpath.Path {
+func (m Meta) SpecsPath() routepath.Path {
 	return m.specsPath
 }
 
@@ -181,18 +183,18 @@ func (m Meta) Parent(r *Resource) (*Resource, weblinking.Rel, bool) {
 	return nil, "", false
 }
 
-func (m Meta) SortedPatterns() []httpath.Pattern {
+func (m Meta) SortedPatterns() []routepath.Pattern {
 	return sortedPatterns(m.resources)
 }
 
-func sortedPatterns(resources Resources) []httpath.Pattern {
-	patterns := make([]httpath.Pattern, 0, len(resources))
+func sortedPatterns(resources Resources) []routepath.Pattern {
+	patterns := make([]routepath.Pattern, 0, len(resources))
 	for pat := range resources {
 		if pat != nil {
 			patterns = append(patterns, pat)
 		}
 	}
-	slices.SortFunc(patterns, func(a, b httpath.Pattern) int {
+	slices.SortFunc(patterns, func(a, b routepath.Pattern) int {
 		return cmp.Compare(a.String(), b.String())
 	})
 	return patterns

@@ -1,13 +1,14 @@
 package transport
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/meta"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
 
 	"golang.org/x/text/language"
 )
@@ -139,7 +140,7 @@ func (m *Mux) HandleDelete(mp *meta.Resource, fn http.HandlerFunc) {
 	m.handleResource(mp, http.MethodDelete, NoBody(fn))
 }
 
-func muxPattern(path httpath.Pattern) string {
+func muxPattern(path routepath.Pattern) string {
 	if path.String() == "/" {
 		return "/{$}"
 	}
@@ -245,8 +246,8 @@ func (m *Mux) Verify(metaMap meta.Meta) error {
 		}
 	}
 
-	checkedSchemas := make(map[httpath.Path]struct{})
-	checkSchema := func(id httpath.Path) {
+	checkedSchemas := make(map[routepath.Path]struct{})
+	checkSchema := func(id routepath.Path) {
 		if id.IsZero() {
 			return
 		}
@@ -268,19 +269,19 @@ func (m *Mux) Verify(metaMap meta.Meta) error {
 	return errors.Join(errs...)
 }
 
-func expandDummy(pat httpath.Pattern) (httpath.Path, error) {
+func expandDummy(pat routepath.Pattern) (routepath.Path, error) {
 	params := pat.Params()
 	if len(params) == 0 {
 		return pat.Expand(nil)
 	}
-	dummy := make(map[httpath.PathParam]string, len(params))
+	dummy := make(map[routepath.Param]string, len(params))
 	for _, p := range params {
 		dummy[p] = "sample"
 	}
 	return pat.Expand(dummy)
 }
 
-func matchMuxPattern(mux *http.ServeMux, method string, path httpath.Path) (string, error) {
+func matchMuxPattern(mux *http.ServeMux, method string, path routepath.Path) (string, error) {
 	req, err := http.NewRequest(method, "http://localhost"+path.String(), nil)
 	if err != nil {
 		return "", err
@@ -289,7 +290,7 @@ func matchMuxPattern(mux *http.ServeMux, method string, path httpath.Path) (stri
 	return pattern, nil
 }
 
-func (m *Mux) verifyGetRegistered(pat httpath.Pattern) error {
+func (m *Mux) verifyGetRegistered(pat routepath.Pattern) error {
 	expanded, err := expandDummy(pat)
 	if err != nil {
 		return fmt.Errorf("expand %s: %w", pat, err)

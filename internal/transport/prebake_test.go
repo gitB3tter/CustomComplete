@@ -1,20 +1,23 @@
 package transport
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/weblinking"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 func TestPrebakedCachePathCORSHeaders(t *testing.T) {
-	path := httpath.MustPath("/docs/specs")
-	escapePath := httpath.MustPath("/docs")
+	path := routepath.MustPath("/docs/specs")
+	escapePath := routepath.MustPath("/docs")
 
 	escapes := make(map[language.Tag]weblinking.Link, len(i18n.SupportedLanguages))
 	links := make(map[language.Tag]weblinking.Links, len(i18n.SupportedLanguages))
@@ -29,7 +32,7 @@ func TestPrebakedCachePathCORSHeaders(t *testing.T) {
 		content[langTag] = []byte(`{"openapi":"3.1.0"}`)
 	}
 
-	cachePath := NewCachePath(path, escapes, links).With(mediatypes.OpenAPIJSON, content)
+	cachePath := NewCachePath(path, escapes, links).With(mediatype.OpenAPIJSON, content)
 
 	mux := NewMux()
 	cachePath.RegisterOn(mux, "")
@@ -87,7 +90,7 @@ func TestPrebakedCachePathCORSHeaders(t *testing.T) {
 	var etag string
 	t.Run("GET 200", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path.String(), nil)
-		req.Header.Set("Accept", mediatypes.OpenAPIJSON.String())
+		req.Header.Set("Accept", mediatype.OpenAPIJSON.String())
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -108,7 +111,7 @@ func TestPrebakedCachePathCORSHeaders(t *testing.T) {
 
 	t.Run("GET 304", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path.String(), nil)
-		req.Header.Set("Accept", mediatypes.OpenAPIJSON.String())
+		req.Header.Set("Accept", mediatype.OpenAPIJSON.String())
 		req.Header.Set("If-None-Match", etag)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)

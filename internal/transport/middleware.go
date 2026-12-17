@@ -4,12 +4,14 @@ import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/logging"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
-	"customcomplete/internal/weblinking"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 func MB(mb int) (byte int64) {
@@ -17,7 +19,7 @@ func MB(mb int) (byte int64) {
 }
 
 // maxBodySize should include a small buffer for handler rejecting only slightly too large uploads with error in context
-func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int64) http.HandlerFunc {
+func LimitBody(next http.HandlerFunc, accepted mediatype.Types, maxBodySize int64) http.HandlerFunc {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 		langTag := i18n.LangTagFromContext(r.Context())
@@ -43,7 +45,7 @@ func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int
 
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 
-		contentType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type"))
+		contentType, err := mediatype.Parse(r.Header.Get("Content-Type"))
 		if err != nil || !accepted.Supports(contentType) {
 			UnsupportedMediatype(w, r, linkHome, contentType, accepted)
 			return
@@ -54,7 +56,7 @@ func LimitBody(next http.HandlerFunc, accepted mediatypes.Types, maxBodySize int
 }
 
 func NoBody(next http.HandlerFunc) http.HandlerFunc {
-	return LimitBody(next, mediatypes.Types{}, 0)
+	return LimitBody(next, mediatype.Types{}, 0)
 }
 
 func NegotiateLanguage(next http.Handler) http.Handler {

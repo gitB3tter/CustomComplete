@@ -1,9 +1,10 @@
 package schema
 
 import (
-	"customcomplete/internal/httpath"
 	"encoding/json"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
 )
 
 func TestIsUnconstrainedString(t *testing.T) {
@@ -28,7 +29,7 @@ func TestIsUnconstrainedString(t *testing.T) {
 		},
 		{
 			name:   "uri-reference string",
-			schema: From(httpath.Path{}),
+			schema: From(routepath.Path{}),
 			want:   false,
 		},
 		{
@@ -71,7 +72,7 @@ func TestIsUnconstrainedString(t *testing.T) {
 		},
 		{
 			name:   "ref",
-			schema: Ref(httpath.MustPath("/docs/schemas/texts/item")),
+			schema: Ref(routepath.MustPath("/docs/schemas/texts/item")),
 			want:   false,
 		},
 	}
@@ -99,7 +100,7 @@ func TestSchemaItems(t *testing.T) {
 	})
 
 	t.Run("WithItemsRef marshals $ref and rewrites via RewriteRefs", func(t *testing.T) {
-		refPath := httpath.MustPath("/docs/schemas/texts/item")
+		refPath := routepath.MustPath("/docs/schemas/texts/item")
 		s := New(Array).WithItemsRef(refPath)
 		b, err := json.Marshal(s)
 		if err != nil {
@@ -110,7 +111,7 @@ func TestSchemaItems(t *testing.T) {
 			t.Errorf("got %s, want %s", b, wantBefore)
 		}
 
-		rewritten := s.RewriteRefs(func(p httpath.Path) string {
+		rewritten := s.RewriteRefs(func(p routepath.Path) string {
 			return "#/components/schemas/" + p.String()
 		})
 		b2, err := json.Marshal(rewritten)

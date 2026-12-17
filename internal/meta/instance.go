@@ -2,11 +2,8 @@ package meta
 
 import (
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,10 +14,18 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-func (m Meta) Escape(pattern httpath.Pattern, langTag language.Tag) weblinking.Link {
+func (m Meta) Escape(pattern routepath.Pattern, langTag language.Tag) weblinking.Link {
 	resource := m.resources[pattern]
 	if resource == nil {
 		panic(fmt.Sprintf("no meta for pattern %s", pattern))
@@ -32,7 +37,7 @@ func (m Meta) Escape(pattern httpath.Pattern, langTag language.Tag) weblinking.L
 	}.Escape()
 }
 
-func (m Meta) Must(pattern httpath.Pattern, langTag language.Tag, params map[httpath.PathParam]string) Instance {
+func (m Meta) Must(pattern routepath.Pattern, langTag language.Tag, params map[routepath.Param]string) Instance {
 	resource := m.resources[pattern]
 	if resource == nil {
 		panic(fmt.Sprintf("no meta for pattern %s", pattern))
@@ -54,16 +59,16 @@ type Instance struct {
 	meta     Meta
 	langTag  language.Tag
 	resource *Resource
-	params   map[httpath.PathParam]string
-	selfPath httpath.Path
+	params   map[routepath.Param]string
+	selfPath routepath.Path
 }
 
 type LinkExpand struct {
-	Params map[httpath.PathParam]string
+	Params map[routepath.Param]string
 	Title  string
 }
 
-func (in Instance) Path() httpath.Path {
+func (in Instance) Path() routepath.Path {
 	return in.selfPath
 }
 
@@ -94,7 +99,7 @@ func (in Instance) escape(mp *Resource, depth int) (weblinking.Link, bool) {
 	}
 
 	var fallback weblinking.Link
-	var parameterized []httpath.Pattern
+	var parameterized []routepath.Pattern
 	var err error
 	for _, metaLink := range mp.links {
 		if metaLink.external {
@@ -103,7 +108,7 @@ func (in Instance) escape(mp *Resource, depth int) (weblinking.Link, bool) {
 		if metaLink.rel != weblinking.About && metaLink.rel != weblinking.Up && metaLink.rel != weblinking.Collection {
 			continue
 		}
-		path, ok := metaLink.pattern.(httpath.Path)
+		path, ok := metaLink.pattern.(routepath.Path)
 		if !ok {
 			if len(in.params) == 0 {
 				parameterized = append(parameterized, metaLink.pattern)
@@ -151,7 +156,7 @@ func (in Instance) Ancestors() weblinking.Links {
 		}
 		metaPath = next
 
-		linkPath, ok := metaPath.pattern.(httpath.Path)
+		linkPath, ok := metaPath.pattern.(routepath.Path)
 		if !ok {
 			var err error
 			linkPath, err = metaPath.pattern.Expand(in.params)
@@ -167,11 +172,11 @@ func (in Instance) Ancestors() weblinking.Links {
 	return weblinking.Ancestors(ancestors...)
 }
 
-func (in Instance) ResponseTypes() mediatypes.Types {
+func (in Instance) ResponseTypes() mediatype.Types {
 	return in.resource.get.ResponseTypes()
 }
 
-func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Pattern][]LinkExpand) (links weblinking.Links) {
+func (in Instance) Links(responseType mediatype.Type, expand map[routepath.Pattern][]LinkExpand) (links weblinking.Links) {
 	links = append(
 		links,
 		weblinking.New(weblinking.Self, in.selfPath.URL()).
@@ -194,7 +199,7 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 			links,
 			weblinking.New(weblinking.DescribedBy, specsPath.URL()).
 				WithTitle(T(i18n.NavigationDocsSpecs)).
-				WithType(mediatypes.OpenAPIJSON),
+				WithType(mediatype.OpenAPIJSON),
 		)
 	}
 	if !responseType.IsZero() {
@@ -204,7 +209,7 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 				links,
 				weblinking.New(weblinking.DescribedBy, s.ID.URL()).
 					WithTitle(T(i18n.NavigationDocsSchemas)).
-					WithType(mediatypes.SchemaJSON),
+					WithType(mediatype.SchemaJSON),
 			)
 		}
 	}
@@ -217,7 +222,7 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 		target := in.meta.MustResource(metaLink.pattern)
 
 		if metaLink.selfQueryParam != "" {
-			path, ok := metaLink.pattern.(httpath.Path)
+			path, ok := metaLink.pattern.(routepath.Path)
 			if !ok {
 				continue
 			}
@@ -240,7 +245,7 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 			continue
 		}
 
-		if path, ok := metaLink.pattern.(httpath.Path); ok {
+		if path, ok := metaLink.pattern.(routepath.Path); ok {
 			if replaces, hasExpand := expand[metaLink.pattern]; hasExpand {
 				if len(replaces) == 0 {
 					continue
@@ -289,7 +294,7 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 		if len(in.params) > 0 {
 			expandedPath, err := metaLink.pattern.Expand(in.params)
 			if err != nil {
-				if e, ok := errors.AsType[*httpath.ExpandError](err); !ok || len(e.Invalid) > 0 {
+				if e, ok := errors.AsType[*routepath.ExpandError](err); !ok || len(e.Invalid) > 0 {
 					slog.Warn("meta: skipping link expansion", "pattern", metaLink.pattern, "err", err)
 				}
 				continue
@@ -301,20 +306,20 @@ func (in Instance) Links(responseType mediatypes.Type, expand map[httpath.Patter
 	return
 }
 
-func mergeParams(base, override map[httpath.PathParam]string) map[httpath.PathParam]string {
+func mergeParams(base, override map[routepath.Param]string) map[routepath.Param]string {
 	if len(base) == 0 {
 		return override
 	}
 	if len(override) == 0 {
 		return base
 	}
-	merged := make(map[httpath.PathParam]string, len(base)+len(override))
+	merged := make(map[routepath.Param]string, len(base)+len(override))
 	maps.Copy(merged, base)
 	maps.Copy(merged, override)
 	return merged
 }
 
-func (in Instance) weblink(pattern httpath.Pattern, target httpath.Path, rel weblinking.Rel) weblinking.Link {
+func (in Instance) weblink(pattern routepath.Pattern, target routepath.Path, rel weblinking.Rel) weblinking.Link {
 	if mp := in.meta.resources[pattern]; mp != nil {
 		return mp.weblink(target, in.langTag, rel)
 	}
@@ -378,7 +383,7 @@ func (in Instance) QueryInt(q url.Values, name string) (int64, error) {
 // MatchQueryParam matches the value of query param name against its declared
 // Accepts patterns. Returns (nil, nil, false) when empty or unmatched.
 // Panics if name is undeclared or declares no Accepts patterns.
-func (in Instance) MatchQueryParam(q url.Values, name string) (httpath.Pattern, map[httpath.PathParam]string, bool) {
+func (in Instance) MatchQueryParam(q url.Values, name string) (routepath.Pattern, map[routepath.Param]string, bool) {
 	qp := in.queryParam(name)
 	if len(qp.Accepts) == 0 {
 		panic(fmt.Sprintf("meta: query param %q for %s declares no Accepts patterns", name, in.resource.pattern))
@@ -407,7 +412,7 @@ func (in Instance) headers() http.Header {
 	return header
 }
 
-func (in Instance) GetHeaders(responseType mediatypes.Type) http.Header {
+func (in Instance) GetHeaders(responseType mediatype.Type) http.Header {
 	if responseType.IsZero() {
 		panic(fmt.Sprintf("meta: zero responseType for %s GetHeaders()", in.resource.pattern))
 	}
@@ -430,7 +435,7 @@ func (in Instance) PutHeaders() http.Header {
 	return in.headers()
 }
 
-func (in Instance) PostPreferences(h http.Header) Preferences {
+func (in Instance) PostPreferences(h http.Header) prefer.Preferences {
 	if in.resource.Post == nil {
 		panic(fmt.Sprintf("no POST meta for pattern %s", in.resource.pattern))
 	}
@@ -444,7 +449,7 @@ func (in Instance) PostSuccessStatus() int {
 	return in.resource.Post.SuccessStatus
 }
 
-func (in Instance) PostHeaders(responseType mediatypes.Type, location httpath.Path, applied ...Preference) http.Header {
+func (in Instance) PostHeaders(responseType mediatype.Type, location routepath.Path, applied ...prefer.Preference) http.Header {
 	if in.resource.Post == nil {
 		panic(fmt.Sprintf("no POST meta for pattern %s", in.resource.pattern))
 	}
@@ -490,14 +495,14 @@ func (in Instance) PostHeaders(responseType mediatypes.Type, location httpath.Pa
 	return header
 }
 
-func (in Instance) PatchPreferences(h http.Header) Preferences {
+func (in Instance) PatchPreferences(h http.Header) prefer.Preferences {
 	if in.resource.Patch == nil {
 		panic(fmt.Sprintf("no PATCH meta for pattern %s", in.resource.pattern))
 	}
 	return filterPreferences(h, in.resource.Patch.Preferences)
 }
 
-func (in Instance) PatchHeaders(responseType mediatypes.Type, applied ...Preference) http.Header {
+func (in Instance) PatchHeaders(responseType mediatype.Type, applied ...prefer.Preference) http.Header {
 	if in.resource.Patch == nil {
 		panic(fmt.Sprintf("no PATCH meta for pattern %s", in.resource.pattern))
 	}
@@ -529,12 +534,12 @@ func (in Instance) DeleteSuccess() string {
 	return in.resource.Delete.Success(in.langTag)
 }
 
-func (in Instance) DeleteRedirectPath() httpath.Path {
+func (in Instance) DeleteRedirectPath() routepath.Path {
 	if in.resource.Delete == nil {
 		panic(fmt.Sprintf("no DELETE meta for pattern %s", in.resource.pattern))
 	}
 	redirect := in.resource.Delete.Redirect
-	if path, ok := redirect.(httpath.Path); ok {
+	if path, ok := redirect.(routepath.Path); ok {
 		return path
 	}
 	expanded, err := redirect.Expand(in.params)
@@ -562,9 +567,9 @@ func (in Instance) DeleteLinks() weblinking.Links {
 	return links
 }
 
-func filterPreferences(h http.Header, allowed Preferences) Preferences {
-	var supported Preferences
-	for _, pref := range ParsePreferences(h) {
+func filterPreferences(h http.Header, allowed prefer.Preferences) prefer.Preferences {
+	var supported prefer.Preferences
+	for _, pref := range prefer.Parse(h.Values("Prefer")) {
 		if slices.Contains(allowed, pref) {
 			supported = append(supported, pref)
 		}
@@ -572,8 +577,8 @@ func filterPreferences(h http.Header, allowed Preferences) Preferences {
 	return supported
 }
 
-func validatePreferences(allowed Preferences, method string, pattern httpath.Pattern, prefs ...Preference) Preferences {
-	var applied Preferences
+func validatePreferences(allowed prefer.Preferences, method string, pattern routepath.Pattern, prefs ...prefer.Preference) prefer.Preferences {
+	var applied prefer.Preferences
 	for _, pref := range prefs {
 		if !slices.Contains(allowed, pref) {
 			panic(fmt.Sprintf("meta: preference %q not supported for %s %s", pref, method, pattern))
@@ -585,7 +590,7 @@ func validatePreferences(allowed Preferences, method string, pattern httpath.Pat
 	return applied
 }
 
-func setPreferenceHeaders(header http.Header, supported, applied Preferences) {
+func setPreferenceHeaders(header http.Header, supported, applied prefer.Preferences) {
 	vary := []string{"Accept"}
 	if len(supported) > 0 {
 		vary = append(vary, "Prefer")

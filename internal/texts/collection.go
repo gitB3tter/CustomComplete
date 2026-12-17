@@ -2,25 +2,29 @@ package texts
 
 import (
 	"customcomplete/internal/cache"
-	"customcomplete/internal/conditional"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 var (
 	//go:embed collection.html
 	collectionTemplate string
-	CollectionPath     httpath.Path = routes.TextsCollectionPath
+	CollectionPath     routepath.Path = routes.TextsCollectionPath
 )
 
 func (h *handler) initCollection(base *ui.BaseTemplates) (err error) {
@@ -42,12 +46,12 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expand := map[httpath.Pattern][]meta.LinkExpand{
+	expand := map[routepath.Pattern][]meta.LinkExpand{
 		ItemPathPattern: make([]meta.LinkExpand, 0, len(refs)),
 	}
 	for _, ref := range refs {
 		expand[ItemPathPattern] = append(expand[ItemPathPattern], meta.LinkExpand{
-			Params: map[httpath.PathParam]string{
+			Params: map[routepath.Param]string{
 				textID: strconv.FormatInt(int64(ref.ID), 10),
 			},
 			Title: string(ref.Name),
@@ -61,7 +65,7 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 		cookieConsumed bool
 	)
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		data := struct {
 			Base       ui.BaseDataHTML
 			Items      weblinking.Links
@@ -86,9 +90,9 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		output, err = ui.BufferHTML(h.collectionTemplate[langTag], data)
-	case mediatypes.LinksetJSON:
+	case mediatype.LinksetJSON:
 		output, err = json.Marshal(links)
-	case mediatypes.Linkset:
+	case mediatype.Linkset:
 		output = []byte(links.Linkset())
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
@@ -103,9 +107,9 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 	if cookieConsumed {
 		w.Header().Set("Cache-Control", cache.NoStore.String())
 	} else {
-		etagWeak := conditional.GetEtagWeak(output)
-		w.Header().Set("ETag", conditional.ETag(etagWeak))
-		if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+		etagWeak := conditional.WeakETagFromBytes(output)
+		w.Header().Set("ETag", etagWeak.String())
+		if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak) {
 			transport.WriteNoBody(w, http.StatusNotModified)
 			return
 		}
@@ -117,6 +121,6 @@ func (h *handler) collection(w http.ResponseWriter, r *http.Request) {
 func (h *handler) collectionOptions(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(CollectionPath, i18n.LangTagFromContext(r.Context()), nil)
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, nil).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }

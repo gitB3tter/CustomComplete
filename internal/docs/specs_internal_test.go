@@ -2,28 +2,33 @@ package docs
 
 import (
 	"customcomplete/internal/cache"
-	"customcomplete/internal/httpath"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 func TestPathParams(t *testing.T) {
 	t.Run("emits OpenAPI path parameters in template order", func(t *testing.T) {
-		pattern := httpath.MustPathTemplate("/texts/{textId}/items/{id}")
-		params := map[httpath.PathParam]schema.Schema{
-			"textId": schema.New(schema.Integer).
+		pattern := routepath.MustTemplate("/texts/{textId}/items/{id}")
+		params := map[routepath.Param]schema.Schema{
+			routepath.MustParam("textId"): schema.New(schema.Integer).
 				WithFormat("int64").
 				WithMinimum(1).
 				WithDescription("Document identifier"),
-			"id": schema.New(schema.String),
+			routepath.MustParam("id"): schema.New(schema.String),
 		}
 
 		components := newComponents()
@@ -97,7 +102,7 @@ func TestPathParams(t *testing.T) {
 
 	t.Run("returns nil and omits parameters for static path", func(t *testing.T) {
 		components := newComponents()
-		if got := pathParams(httpath.MustPath("/texts"), nil, &components); got != nil {
+		if got := pathParams(routepath.MustPath("/texts"), nil, &components); got != nil {
 			t.Errorf("pathParams(/texts, nil, &components) = %#v, want nil", got)
 		}
 		if len(components.Parameters) != 0 {
@@ -123,32 +128,32 @@ func TestGenericResponses(t *testing.T) {
 		return func(language.Tag) string { return s }
 	}
 	getHTML := meta.Get{
-		Responses: meta.Responses{{Type: mediatypes.HTML}},
+		Responses: meta.Responses{{Type: mediatype.HTML}},
 	}
 
 	staticRes, err := meta.NewResource(
-		httpath.MustPath("/texts"),
+		routepath.MustPath("/texts"),
 		nil,
 		textFn("Texts"),
 		textFn("Texts desc"),
 		getHTML,
 		nil,
-		meta.ResourceConfig{DocPath: httpath.MustPath("/docs/texts")},
+		meta.ResourceConfig{DocPath: routepath.MustPath("/docs/texts")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(static): %v", err)
 	}
 
 	paramRes, err := meta.NewResource(
-		httpath.MustPathTemplate("/texts/{textID}"),
-		map[httpath.PathParam]schema.Schema{
-			"textID": schema.New(schema.String),
+		routepath.MustTemplate("/texts/{textID}"),
+		map[routepath.Param]schema.Schema{
+			routepath.MustParam("textID"): schema.New(schema.String),
 		},
 		textFn("Text item"),
 		textFn("Text item desc"),
 		getHTML,
 		nil,
-		meta.ResourceConfig{DocPath: httpath.MustPath("/docs/texts/item")},
+		meta.ResourceConfig{DocPath: routepath.MustPath("/docs/texts/item")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(param): %v", err)
@@ -199,17 +204,17 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 		}
 	}
 	getHTML := meta.Get{
-		Responses: meta.Responses{{Type: mediatypes.HTML}},
+		Responses: meta.Responses{{Type: mediatype.HTML}},
 	}
 
-	rootPat := httpath.MustPath("/")
-	textsPat := httpath.MustPath("/texts")
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	filePat := httpath.MustPathTemplate("/texts/{textID}/file")
-	customPat := httpath.MustPathTemplate("/custom/{textID}")
-	suggestionsPat := httpath.MustPath("/suggestions")
+	rootPat := routepath.MustPath("/")
+	textsPat := routepath.MustPath("/texts")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	filePat := routepath.MustTemplate("/texts/{textID}/file")
+	customPat := routepath.MustTemplate("/custom/{textID}")
+	suggestionsPat := routepath.MustPath("/suggestions")
 
-	mustRes := func(pat httpath.Pattern, pathParams map[httpath.PathParam]schema.Schema, enTitle, deTitle, enDesc, deDesc string, links meta.Links, docPath httpath.Path) *meta.Resource {
+	mustRes := func(pat routepath.Pattern, pathParams map[routepath.Param]schema.Schema, enTitle, deTitle, enDesc, deDesc string, links meta.Links, docPath routepath.Path) *meta.Resource {
 		t.Helper()
 		res, err := meta.NewResource(
 			pat,
@@ -226,34 +231,34 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 		return res
 	}
 
-	idParams := map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)}
+	idParams := map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)}
 	m := meta.NewMeta(meta.Config{}, meta.Resources{
 		rootPat: mustRes(rootPat, nil, "Home", "Startseite", "Home desc", "Startseite desc", meta.Links{
 			meta.NewMetaLink(weblinking.Related, textsPat, nil),
-		}, httpath.MustPath("/docs/home")),
+		}, routepath.MustPath("/docs/home")),
 		textsPat: mustRes(textsPat, nil, "Texts", "Texte", "Texts desc", "Texte desc", meta.Links{
 			meta.NewMetaLink(weblinking.Up, rootPat, nil),
-		}, httpath.MustPath("/docs/texts")),
+		}, routepath.MustPath("/docs/texts")),
 		itemPat: mustRes(itemPat, idParams, "Text", "Text", "Text desc", "Text desc", meta.Links{
 			meta.NewMetaLink(weblinking.Collection, textsPat, nil),
-		}, httpath.MustPath("/docs/texts/item")),
+		}, routepath.MustPath("/docs/texts/item")),
 		filePat: mustRes(filePat, idParams, "File", "Datei", "File desc", "Datei desc", meta.Links{
 			meta.NewMetaLink(weblinking.Up, itemPat, nil),
-		}, httpath.MustPath("/docs/texts/file")),
+		}, routepath.MustPath("/docs/texts/file")),
 		customPat: mustRes(customPat, idParams, "Custom", "Benutzerdefiniert", "Custom desc", "Benutzerdefiniert desc", meta.Links{
 			meta.NewMetaLink(weblinking.About, itemPat, nil),
-		}, httpath.MustPath("/docs/custom/item")),
+		}, routepath.MustPath("/docs/custom/item")),
 		suggestionsPat: mustRes(suggestionsPat, nil, "Suggestions", "Vorschläge", "Suggestions desc", "Vorschläge desc", meta.Links{
 			meta.NewMetaLink(weblinking.Up, rootPat, nil),
-		}, httpath.MustPath("/docs/suggestions")),
+		}, routepath.MustPath("/docs/suggestions")),
 	})
 
 	t.Run("localized tags, summaries, and invariant operationIds", func(t *testing.T) {
 		type langCase struct {
 			lang        language.Tag
 			wantTags    []openAPITag
-			wantOpTag   map[httpath.Pattern]string
-			wantSummary map[httpath.Pattern]string
+			wantOpTag   map[routepath.Pattern]string
+			wantSummary map[routepath.Pattern]string
 		}
 		cases := []langCase{
 			{
@@ -263,7 +268,7 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 					{Name: "Texts", Description: "Texts desc", ExternalDocs: &openAPIExternalDocs{URL: "/docs/texts"}},
 					{Name: "Suggestions", Description: "Suggestions desc", ExternalDocs: &openAPIExternalDocs{URL: "/docs/suggestions"}},
 				},
-				wantOpTag: map[httpath.Pattern]string{
+				wantOpTag: map[routepath.Pattern]string{
 					rootPat:        "Home",
 					suggestionsPat: "Suggestions",
 					textsPat:       "Texts",
@@ -271,7 +276,7 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 					filePat:        "Texts",
 					customPat:      "Texts",
 				},
-				wantSummary: map[httpath.Pattern]string{
+				wantSummary: map[routepath.Pattern]string{
 					rootPat:        "Home",
 					suggestionsPat: "Suggestions",
 					textsPat:       "Texts",
@@ -287,7 +292,7 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 					{Name: "Texte", Description: "Texte desc", ExternalDocs: &openAPIExternalDocs{URL: "/docs/texts"}},
 					{Name: "Vorschläge", Description: "Vorschläge desc", ExternalDocs: &openAPIExternalDocs{URL: "/docs/suggestions"}},
 				},
-				wantOpTag: map[httpath.Pattern]string{
+				wantOpTag: map[routepath.Pattern]string{
 					rootPat:        "Startseite",
 					suggestionsPat: "Vorschläge",
 					textsPat:       "Texte",
@@ -295,7 +300,7 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 					filePat:        "Texte",
 					customPat:      "Texte",
 				},
-				wantSummary: map[httpath.Pattern]string{
+				wantSummary: map[routepath.Pattern]string{
 					rootPat:        "Startseite",
 					suggestionsPat: "Vorschläge",
 					textsPat:       "Texte",
@@ -306,7 +311,7 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 			},
 		}
 
-		wantOpIDs := map[httpath.Pattern]string{
+		wantOpIDs := map[routepath.Pattern]string{
 			rootPat:        "getHome",
 			suggestionsPat: "getSuggestions",
 			textsPat:       "getTexts",
@@ -372,8 +377,8 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 	})
 
 	t.Run("standalone parameterized resource falls back to itself for tag", func(t *testing.T) {
-		orphanPat := httpath.MustPathTemplate("/items/{id}")
-		orphanRes := mustRes(orphanPat, map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)}, "Item", "Eintrag", "Item desc", "Eintrag desc", nil, httpath.MustPath("/docs/items/item"))
+		orphanPat := routepath.MustTemplate("/items/{id}")
+		orphanRes := mustRes(orphanPat, map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)}, "Item", "Eintrag", "Item desc", "Eintrag desc", nil, routepath.MustPath("/docs/items/item"))
 		doc, err := buildSpec(meta.NewMeta(meta.Config{}, meta.Resources{orphanPat: orphanRes}), nil, language.English)
 		if err != nil {
 			t.Fatalf("buildSpec(orphan): %v", err)
@@ -388,11 +393,11 @@ func TestBuildSpecTagsSummaryAndOperationID(t *testing.T) {
 	})
 
 	t.Run("errors on colliding operationId across distinct DocPaths", func(t *testing.T) {
-		p1 := httpath.MustPath("/foo-bar")
-		p2 := httpath.MustPath("/foo/bar")
+		p1 := routepath.MustPath("/foo-bar")
+		p2 := routepath.MustPath("/foo/bar")
 		m := meta.NewMeta(meta.Config{}, meta.Resources{
-			p1: mustRes(p1, nil, "FooBar", "FooBar", "FooBar desc", "FooBar desc", nil, httpath.MustPath("/docs/foo-bar")),
-			p2: mustRes(p2, nil, "Foo Bar", "Foo Bar", "Foo Bar desc", "Foo Bar desc", nil, httpath.MustPath("/docs/foo/bar")),
+			p1: mustRes(p1, nil, "FooBar", "FooBar", "FooBar desc", "FooBar desc", nil, routepath.MustPath("/docs/foo-bar")),
+			p2: mustRes(p2, nil, "Foo Bar", "Foo Bar", "Foo Bar desc", "Foo Bar desc", nil, routepath.MustPath("/docs/foo/bar")),
 		})
 		if _, err := buildSpec(m, nil, language.English); err == nil {
 			t.Fatal("buildSpec expected error on colliding operationId, got nil")
@@ -404,8 +409,8 @@ func TestGetResponses(t *testing.T) {
 	t.Run("event-stream emits 204 with headers and no content; non-SSE omits 204", func(t *testing.T) {
 		sseGet := meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.TextEventStream, CacheControl: cache.NoCache},
-				{Type: mediatypes.HTML},
+				{Type: mediatype.TextEventStream, CacheControl: cache.NoCache},
+				{Type: mediatype.HTML},
 			},
 			CacheControl: cache.NoStore,
 		}
@@ -429,7 +434,7 @@ func TestGetResponses(t *testing.T) {
 		}
 
 		nonSSE := meta.Get{
-			Responses: meta.Responses{{Type: mediatypes.HTML}},
+			Responses: meta.Responses{{Type: mediatype.HTML}},
 		}
 		componentsNonSSE := newComponents()
 		gotNonSSE := getResponses(nonSSE, &componentsNonSSE, language.English)
@@ -440,7 +445,7 @@ func TestGetResponses(t *testing.T) {
 
 	t.Run("derives 422 from required or constrained query params only", func(t *testing.T) {
 		optionalStringGet := meta.Get{
-			Responses: meta.Responses{{Type: mediatypes.HTML}},
+			Responses: meta.Responses{{Type: mediatype.HTML}},
 			QueryParams: []meta.QueryParam{
 				{Name: "download", Schema: schema.New(schema.String)},
 			},
@@ -457,7 +462,7 @@ func TestGetResponses(t *testing.T) {
 		}{
 			{
 				name: "uri-reference format",
-				qp:   meta.QueryParam{Name: "source", Schema: schema.From(httpath.Path{})},
+				qp:   meta.QueryParam{Name: "source", Schema: schema.From(routepath.Path{})},
 			},
 			{
 				name: "integer param",
@@ -473,7 +478,7 @@ func TestGetResponses(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				c := newComponents()
 				got := getResponses(meta.Get{
-					Responses:   meta.Responses{{Type: mediatypes.HTML}},
+					Responses:   meta.Responses{{Type: mediatype.HTML}},
 					QueryParams: []meta.QueryParam{tc.qp},
 				}, &c, language.English)
 				resp422, ok := got["422"]
@@ -483,9 +488,9 @@ func TestGetResponses(t *testing.T) {
 				if want := transport.ProblemsErrorsSchema(language.English).Description; resp422.Description != want {
 					t.Errorf("422 description = %q, want %q", resp422.Description, want)
 				}
-				mt, ok := resp422.Content[mediatypes.ProblemJSON.String()]
+				mt, ok := resp422.Content[mediatype.ProblemJSON.String()]
 				if !ok {
-					t.Fatalf("422 missing %s content: %#v", mediatypes.ProblemJSON, resp422.Content)
+					t.Fatalf("422 missing %s content: %#v", mediatype.ProblemJSON, resp422.Content)
 				}
 				b, err := json.Marshal(mt.Schema)
 				if err != nil {
@@ -499,9 +504,9 @@ func TestGetResponses(t *testing.T) {
 	})
 
 	t.Run("explicit Get.Errors emits 409 and overrides derived 422", func(t *testing.T) {
-		custom422Path := httpath.MustPath("/docs/problems/custom-validation")
+		custom422Path := routepath.MustPath("/docs/problems/custom-validation")
 		get := meta.Get{
-			Responses: meta.Responses{{Type: mediatypes.HTML}},
+			Responses: meta.Responses{{Type: mediatype.HTML}},
 			QueryParams: []meta.QueryParam{
 				{Name: "limit", Schema: schema.New(schema.Integer)},
 			},
@@ -527,7 +532,7 @@ func TestGetResponses(t *testing.T) {
 		if resp409.Description != "Text still processing" {
 			t.Errorf("409 description = %q, want %q", resp409.Description, "Text still processing")
 		}
-		b409, err := json.Marshal(resp409.Content[mediatypes.ProblemJSON.String()].Schema)
+		b409, err := json.Marshal(resp409.Content[mediatype.ProblemJSON.String()].Schema)
 		if err != nil {
 			t.Fatalf("json.Marshal(409 schema): %v", err)
 		}
@@ -542,7 +547,7 @@ func TestGetResponses(t *testing.T) {
 		if resp422.Description != "Custom 422 description" {
 			t.Errorf("overridden 422 description = %q, want %q", resp422.Description, "Custom 422 description")
 		}
-		b422, err := json.Marshal(resp422.Content[mediatypes.ProblemJSON.String()].Schema)
+		b422, err := json.Marshal(resp422.Content[mediatype.ProblemJSON.String()].Schema)
 		if err != nil {
 			t.Fatalf("json.Marshal(422 schema): %v", err)
 		}
@@ -554,8 +559,8 @@ func TestGetResponses(t *testing.T) {
 	t.Run("supportsConditionalGet respects per-response CacheControl and ignores SSE", func(t *testing.T) {
 		allNoStore := meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML, CacheControl: cache.NoStore},
-				{Type: mediatypes.JSON, CacheControl: cache.NoStore},
+				{Type: mediatype.HTML, CacheControl: cache.NoStore},
+				{Type: mediatype.JSON, CacheControl: cache.NoStore},
 			},
 		}
 		if supportsConditionalGet(allNoStore) {
@@ -564,8 +569,8 @@ func TestGetResponses(t *testing.T) {
 
 		noStoreDefaultWithHTMLNoCache := meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML, CacheControl: cache.NoCache},
-				{Type: mediatypes.JSON},
+				{Type: mediatype.HTML, CacheControl: cache.NoCache},
+				{Type: mediatype.JSON},
 			},
 			CacheControl: cache.NoStore,
 		}
@@ -575,8 +580,8 @@ func TestGetResponses(t *testing.T) {
 
 		sseOnlyNoCache := meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.TextEventStream, CacheControl: cache.NoCache},
-				{Type: mediatypes.HTML},
+				{Type: mediatype.TextEventStream, CacheControl: cache.NoCache},
+				{Type: mediatype.HTML},
 			},
 			CacheControl: cache.NoStore,
 		}
@@ -595,8 +600,8 @@ func TestGetLinks(t *testing.T) {
 			return en
 		}
 	}
-	getHTML := meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}}
-	mustRes := func(pat httpath.Pattern, pathParams map[httpath.PathParam]schema.Schema, title string, get meta.Get, links meta.Links, docPath httpath.Path) *meta.Resource {
+	getHTML := meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}}
+	mustRes := func(pat routepath.Pattern, pathParams map[routepath.Param]schema.Schema, title string, get meta.Get, links meta.Links, docPath routepath.Path) *meta.Resource {
 		t.Helper()
 		res, err := meta.NewResource(pat, pathParams, bilingual(title, title), bilingual(title+" desc", title+" desc"), get, links, meta.ResourceConfig{DocPath: docPath})
 		if err != nil {
@@ -605,43 +610,43 @@ func TestGetLinks(t *testing.T) {
 		return res
 	}
 
-	rootPat := httpath.MustPath("/")
-	collectionPat := httpath.MustPath("/texts")
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	filePat := httpath.MustPathTemplate("/texts/{textID}/file")
-	deleteFormPat := httpath.MustPathTemplate("/texts/{textID}/delete")
-	suggestionsPat := httpath.MustPath("/suggestions")
-	idParams := map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)}
+	rootPat := routepath.MustPath("/")
+	collectionPat := routepath.MustPath("/texts")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	filePat := routepath.MustTemplate("/texts/{textID}/file")
+	deleteFormPat := routepath.MustTemplate("/texts/{textID}/delete")
+	suggestionsPat := routepath.MustPath("/suggestions")
+	idParams := map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)}
 
 	m := meta.NewMeta(meta.Config{}, meta.Resources{
 		rootPat: mustRes(rootPat, nil, "Home", getHTML, meta.Links{
-			meta.NewPathLink(weblinking.ServiceDoc, httpath.MustPath("/docs"), bilingual("Docs", "Doku"), bilingual("Service doc", "Doku")),
+			meta.NewPathLink(weblinking.ServiceDoc, routepath.MustPath("/docs"), bilingual("Docs", "Doku"), bilingual("Service doc", "Doku")),
 			meta.NewMetaLink(weblinking.Collection, collectionPat, bilingual("All texts", "Alle Texte")),
-		}, httpath.MustPath("/docs/home")),
+		}, routepath.MustPath("/docs/home")),
 		collectionPat: mustRes(collectionPat, nil, "Texts", getHTML, meta.Links{
 			meta.NewMetaLink(weblinking.Up, rootPat, bilingual("Home", "Startseite")),
 			meta.NewMetaLink(weblinking.Item, itemPat, bilingual("Single text", "Einzelner Text")),
-		}, httpath.MustPath("/docs/texts")),
+		}, routepath.MustPath("/docs/texts")),
 		itemPat: mustRes(itemPat, idParams, "Text item", getHTML, meta.Links{
 			meta.NewMetaLink(weblinking.Collection, collectionPat, bilingual("Collection", "Sammlung")),
 			meta.NewMetaLink(weblinking.Enclosure, filePat, bilingual("Text file", "Textdatei")),
-			meta.NewMetaLink(weblinking.DeleteForm, deleteFormPat, bilingual("Delete form", "Löschformular")),
+			meta.NewMetaLink(weblinking.Rel("http://example.com/docs/rels/delete-form"), deleteFormPat, bilingual("Delete form", "Löschformular")),
 			meta.NewMetaLink(weblinking.Search, suggestionsPat, bilingual("Search this text", "Diesen Text durchsuchen")).WithSelfAsQuery("source").Conditional(),
-		}, httpath.MustPath("/docs/texts/item")),
+		}, routepath.MustPath("/docs/texts/item")),
 		filePat: mustRes(filePat, idParams, "File", getHTML, meta.Links{
 			meta.NewMetaLink(weblinking.Up, itemPat, bilingual("Text item", "Text")),
-		}, httpath.MustPath("/docs/texts/file")),
+		}, routepath.MustPath("/docs/texts/file")),
 		deleteFormPat: mustRes(deleteFormPat, idParams, "Delete", getHTML, meta.Links{
 			meta.NewMetaLink(weblinking.Up, itemPat, bilingual("Text item", "Text")),
-		}, httpath.MustPath("/docs/texts/delete-form")),
+		}, routepath.MustPath("/docs/texts/delete-form")),
 		suggestionsPat: mustRes(suggestionsPat, nil, "Suggestions", meta.Get{
-			Responses: meta.Responses{{Type: mediatypes.HTML}},
+			Responses: meta.Responses{{Type: mediatype.HTML}},
 			QueryParams: []meta.QueryParam{
-				{Name: "source", Schema: schema.From(httpath.Path{}), Description: bilingual("Source", "Quelle"), Accepts: []httpath.Pattern{itemPat}},
+				{Name: "source", Schema: schema.From(routepath.Path{}), Description: bilingual("Source", "Quelle"), Accepts: []routepath.Pattern{itemPat}},
 			},
 		}, meta.Links{
 			meta.NewMetaLink(weblinking.Up, rootPat, bilingual("Home", "Startseite")),
-		}, httpath.MustPath("/docs/suggestions")),
+		}, routepath.MustPath("/docs/suggestions")),
 	})
 
 	doc, err := buildSpec(m, nil, language.English)
@@ -703,20 +708,20 @@ func TestPostResponses(t *testing.T) {
 		return func(language.Tag) string { return s }
 	}
 	reqSchema := func(langTag language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/test-req"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/test-req"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 	}
 	itemSchema := func(langTag language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/test-item"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/test-item"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 	}
 
-	collectionPat := httpath.MustPath("/texts")
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	deletePat := httpath.MustPathTemplate("/texts/{textID}/delete")
-	idParams := map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)}
+	collectionPat := routepath.MustPath("/texts")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	deletePat := routepath.MustTemplate("/texts/{textID}/delete")
+	idParams := map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)}
 
 	itemRes, err := meta.NewResource(
 		itemPat,
@@ -725,23 +730,23 @@ func TestPostResponses(t *testing.T) {
 		textFn("Text item desc"),
 		meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML},
-				{Type: mediatypes.JSON, Schema: itemSchema, EtagStrong: true},
+				{Type: mediatype.HTML},
+				{Type: mediatype.JSON, Schema: itemSchema, EtagStrong: true},
 			},
 			CacheControl: cache.NoCache,
 		},
 		nil,
 		meta.ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/texts/item"),
+			DocPath:         routepath.MustPath("/docs/texts/item"),
 			ModifiedSuccess: textFn("Text updated"),
 			Post: &meta.Post{
-				Requests: map[mediatypes.Type]schema.RootFunc{
-					mediatypes.MultipartForm: reqSchema,
+				Requests: map[mediatype.Type]schema.RootFunc{
+					mediatype.MultipartForm: reqSchema,
 				},
 				MaxContentSize: 1024,
-				Preferences: meta.Preferences{
-					meta.ReturnMinimal,
-					meta.ReturnRepresentation,
+				Preferences: prefer.Preferences{
+					prefer.ReturnMinimal,
+					prefer.ReturnRepresentation,
 				},
 				SuccessStatus:        http.StatusOK,
 				PreconditionRequired: true,
@@ -758,21 +763,21 @@ func TestPostResponses(t *testing.T) {
 		textFn("Texts"),
 		textFn("Texts desc"),
 		meta.Get{
-			Responses:    meta.Responses{{Type: mediatypes.HTML}},
+			Responses:    meta.Responses{{Type: mediatype.HTML}},
 			CacheControl: cache.NoCache,
 		},
 		nil,
 		meta.ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/texts"),
+			DocPath:         routepath.MustPath("/docs/texts"),
 			ModifiedSuccess: textFn("Text created"),
 			Post: &meta.Post{
-				Requests: map[mediatypes.Type]schema.RootFunc{
-					mediatypes.MultipartForm: reqSchema,
+				Requests: map[mediatype.Type]schema.RootFunc{
+					mediatype.MultipartForm: reqSchema,
 				},
 				MaxContentSize: 1024,
-				Preferences: meta.Preferences{
-					meta.ReturnMinimal,
-					meta.ReturnRepresentation,
+				Preferences: prefer.Preferences{
+					prefer.ReturnMinimal,
+					prefer.ReturnRepresentation,
 				},
 				SuccessStatus: http.StatusCreated,
 				Resource:      itemPat,
@@ -789,16 +794,16 @@ func TestPostResponses(t *testing.T) {
 		textFn("Delete text"),
 		textFn("Delete text desc"),
 		meta.Get{
-			Responses:    meta.Responses{{Type: mediatypes.HTML}},
+			Responses:    meta.Responses{{Type: mediatype.HTML}},
 			CacheControl: cache.NoCache,
 		},
 		nil,
 		meta.ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/texts/delete-form"),
+			DocPath:         routepath.MustPath("/docs/texts/delete-form"),
 			ModifiedSuccess: textFn("Text deleted"),
 			Post: &meta.Post{
-				Requests: map[mediatypes.Type]schema.RootFunc{
-					mediatypes.URLEncoded: nil,
+				Requests: map[mediatype.Type]schema.RootFunc{
+					mediatype.URLEncoded: nil,
 				},
 				MaxContentSize:       256,
 				SuccessStatus:        http.StatusNoContent,
@@ -842,10 +847,10 @@ func TestPostResponses(t *testing.T) {
 		if locComp := components.Headers["Location"]; locComp.Schema.Format != schema.FormatURIReference {
 			t.Errorf("components.Headers[Location].Schema.Format = %q, want %q", locComp.Schema.Format, schema.FormatURIReference)
 		}
-		if _, ok := resp201.Content[mediatypes.JSON.String()]; !ok {
+		if _, ok := resp201.Content[mediatype.JSON.String()]; !ok {
 			t.Errorf("201 missing target item JSON content: %#v", resp201.Content)
 		}
-		if _, ok := resp201.Content[mediatypes.HTML.StringNoParams()]; !ok {
+		if _, ok := resp201.Content[mediatype.HTML.Essence()]; !ok {
 			t.Errorf("201 missing target item HTML content: %#v", resp201.Content)
 		}
 
@@ -880,7 +885,7 @@ func TestPostResponses(t *testing.T) {
 				t.Errorf("200 unexpectedly includes header %q", unexpected)
 			}
 		}
-		if _, ok := resp200.Content[mediatypes.JSON.String()]; !ok {
+		if _, ok := resp200.Content[mediatype.JSON.String()]; !ok {
 			t.Errorf("200 missing JSON content: %#v", resp200.Content)
 		}
 
@@ -908,7 +913,7 @@ func TestPostResponses(t *testing.T) {
 				t.Errorf("missing %s response", code)
 			}
 		}
-		b412, err := json.Marshal(got["412"].Content[mediatypes.ProblemJSON.String()].Schema)
+		b412, err := json.Marshal(got["412"].Content[mediatype.ProblemJSON.String()].Schema)
 		if err != nil {
 			t.Fatalf("json.Marshal(412 schema): %v", err)
 		}
@@ -946,19 +951,19 @@ func TestPostResponses(t *testing.T) {
 
 	t.Run("204 No Content with preferences emits Preference-Applied", func(t *testing.T) {
 		prefDeleteRes, err := meta.NewResource(
-			httpath.MustPathTemplate("/items/{id}/action"),
-			map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+			routepath.MustTemplate("/items/{id}/action"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 			textFn("Action"),
 			textFn("Action desc"),
-			meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}},
+			meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}},
 			nil,
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/items/action"),
+				DocPath:         routepath.MustPath("/docs/items/action"),
 				ModifiedSuccess: textFn("Done"),
 				Post: &meta.Post{
-					Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+					Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 					MaxContentSize: 256,
-					Preferences:    meta.Preferences{meta.HandlingLenient},
+					Preferences:    prefer.Preferences{prefer.HandlingLenient},
 					SuccessStatus:  http.StatusNoContent,
 				},
 			},
@@ -1003,7 +1008,7 @@ func TestPostParams(t *testing.T) {
 	t.Run("preferences only emits inline Prefer header with enum", func(t *testing.T) {
 		c := newComponents()
 		got := postParams(&meta.Post{
-			Preferences: meta.Preferences{meta.ReturnMinimal, meta.ReturnRepresentation},
+			Preferences: prefer.Preferences{prefer.ReturnMinimal, prefer.ReturnRepresentation},
 		}, &c)
 		if len(got) != 1 {
 			t.Fatalf("len(got) = %d, want 1 (%#v)", len(got), got)
@@ -1024,7 +1029,7 @@ func TestPostParams(t *testing.T) {
 		c := newComponents()
 		got := postParams(&meta.Post{
 			PreconditionRequired: true,
-			Preferences:          meta.Preferences{meta.ReturnMinimal},
+			Preferences:          prefer.Preferences{prefer.ReturnMinimal},
 		}, &c)
 		if len(got) != 2 || got[0].Ref != "#/components/parameters/If-Match" || got[1].Name != "Prefer" {
 			t.Errorf("got = %#v", got)
@@ -1034,22 +1039,22 @@ func TestPostParams(t *testing.T) {
 
 func TestMultipartEncoding(t *testing.T) {
 	t.Run("emits only fields with ContentMediaType", func(t *testing.T) {
-		root := schema.NewRoot(httpath.MustPath("/docs/schemas/mp"), map[string]schema.Schema{
+		root := schema.NewRoot(routepath.MustPath("/docs/schemas/mp"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 			"text": schema.New(schema.String),
-			"file": schema.New(schema.String).WithContentMediaType(mediatypes.TextPlain),
+			"file": schema.New(schema.String).WithContentMediaType(mediatype.TextPlain),
 		})
 		enc := multipartEncoding(root)
 		if len(enc) != 1 {
 			t.Fatalf("len(enc) = %d, want 1 (%#v)", len(enc), enc)
 		}
-		if enc["file"].ContentType != mediatypes.TextPlain.String() {
-			t.Errorf("enc[file] = %#v, want contentType %q", enc["file"], mediatypes.TextPlain.String())
+		if enc["file"].ContentType != mediatype.TextPlain.String() {
+			t.Errorf("enc[file] = %#v, want contentType %q", enc["file"], mediatype.TextPlain.String())
 		}
 	})
 
 	t.Run("returns nil when no field has ContentMediaType", func(t *testing.T) {
-		root := schema.NewRoot(httpath.MustPath("/docs/schemas/mp-empty"), map[string]schema.Schema{
+		root := schema.NewRoot(routepath.MustPath("/docs/schemas/mp-empty"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 		if enc := multipartEncoding(root); enc != nil {
@@ -1061,22 +1066,22 @@ func TestMultipartEncoding(t *testing.T) {
 func TestPostRequestBody(t *testing.T) {
 	t.Run("multipart form with schema and file encoding", func(t *testing.T) {
 		reqSchema := func(language.Tag) schema.Root {
-			return schema.NewRoot(httpath.MustPath("/docs/schemas/texts/create"), map[string]schema.Schema{
+			return schema.NewRoot(routepath.MustPath("/docs/schemas/texts/create"), map[string]schema.Schema{
 				"name": schema.New(schema.String),
-				"file": schema.New(schema.String).WithContentMediaType(mediatypes.TextPlain),
+				"file": schema.New(schema.String).WithContentMediaType(mediatype.TextPlain),
 			})
 		}
 		rb := postRequestBody(&meta.Post{
-			Requests: map[mediatypes.Type]schema.RootFunc{
-				mediatypes.MultipartForm: reqSchema,
+			Requests: map[mediatype.Type]schema.RootFunc{
+				mediatype.MultipartForm: reqSchema,
 			},
 		}, language.English)
 		if !rb.Required {
 			t.Errorf("Required = false, want true")
 		}
-		mt, ok := rb.Content[mediatypes.MultipartForm.String()]
+		mt, ok := rb.Content[mediatype.MultipartForm.String()]
 		if !ok {
-			t.Fatalf("missing %s content: %#v", mediatypes.MultipartForm, rb.Content)
+			t.Fatalf("missing %s content: %#v", mediatype.MultipartForm, rb.Content)
 		}
 		b, err := json.Marshal(mt.Schema)
 		if err != nil {
@@ -1085,23 +1090,23 @@ func TestPostRequestBody(t *testing.T) {
 		if string(b) != `{"$ref":"#/components/schemas/TextsCreate"}` {
 			t.Errorf("schema = %s, want #/components/schemas/TextsCreate", string(b))
 		}
-		if len(mt.Encoding) != 1 || mt.Encoding["file"].ContentType != mediatypes.TextPlain.String() {
-			t.Errorf("encoding = %#v, want only file: %q", mt.Encoding, mediatypes.TextPlain.String())
+		if len(mt.Encoding) != 1 || mt.Encoding["file"].ContentType != mediatype.TextPlain.String() {
+			t.Errorf("encoding = %#v, want only file: %q", mt.Encoding, mediatype.TextPlain.String())
 		}
 	})
 
 	t.Run("url-encoded form with nil schema", func(t *testing.T) {
 		rb := postRequestBody(&meta.Post{
-			Requests: map[mediatypes.Type]schema.RootFunc{
-				mediatypes.URLEncoded: nil,
+			Requests: map[mediatype.Type]schema.RootFunc{
+				mediatype.URLEncoded: nil,
 			},
 		}, language.English)
 		if rb.Required {
 			t.Errorf("Required = true, want false")
 		}
-		mt, ok := rb.Content[mediatypes.URLEncoded.String()]
+		mt, ok := rb.Content[mediatype.URLEncoded.String()]
 		if !ok {
-			t.Fatalf("missing %s content: %#v", mediatypes.URLEncoded, rb.Content)
+			t.Fatalf("missing %s content: %#v", mediatype.URLEncoded, rb.Content)
 		}
 		if mt.Schema.Type != schema.Object {
 			t.Errorf("schema.Type = %v, want object", mt.Schema.Type)
@@ -1143,16 +1148,16 @@ func TestDeleteResponses(t *testing.T) {
 	makeRes := func(precond bool) *meta.Resource {
 		t.Helper()
 		res, err := meta.NewResource(
-			httpath.MustPathTemplate("/texts/{textID}"),
-			map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+			routepath.MustTemplate("/texts/{textID}"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 			textFn("Text item"),
 			textFn("Text item desc"),
-			meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}},
+			meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}},
 			nil,
 			meta.ResourceConfig{
-				DocPath: httpath.MustPath("/docs/texts/item"),
+				DocPath: routepath.MustPath("/docs/texts/item"),
 				Delete: &meta.Delete{
-					Redirect:             httpath.MustPath("/texts"),
+					Redirect:             routepath.MustPath("/texts"),
 					PreconditionRequired: precond,
 					Success:              textFn("Text deleted"),
 				},
@@ -1200,7 +1205,7 @@ func TestDeleteResponses(t *testing.T) {
 				t.Errorf("missing %s response", code)
 				continue
 			}
-			b, err := json.Marshal(r.Content[mediatypes.ProblemJSON.String()].Schema)
+			b, err := json.Marshal(r.Content[mediatype.ProblemJSON.String()].Schema)
 			if err != nil {
 				t.Fatalf("json.Marshal(%s schema): %v", code, err)
 			}
@@ -1239,11 +1244,11 @@ func TestPutRequestBody(t *testing.T) {
 	fileSchema := func(language.Tag) schema.Root {
 		s := schema.New(schema.String)
 		s.XConstraints = schema.Constraints{MaxBytes: 1024}
-		return schema.NewRootFrom(httpath.MustPath("/docs/schemas/texts/item/file"), s)
+		return schema.NewRootFrom(routepath.MustPath("/docs/schemas/texts/item/file"), s)
 	}
 	rb := putRequestBody(meta.Get{
 		Responses: meta.Responses{
-			{Type: mediatypes.TextPlain, Schema: fileSchema, EtagStrong: true},
+			{Type: mediatype.TextPlain, Schema: fileSchema, EtagStrong: true},
 		},
 	}, language.English)
 	if !rb.Required {
@@ -1252,9 +1257,9 @@ func TestPutRequestBody(t *testing.T) {
 	if len(rb.Content) != 1 {
 		t.Fatalf("len(Content) = %d, want 1 (%#v)", len(rb.Content), rb.Content)
 	}
-	mt, ok := rb.Content[mediatypes.TextPlain.StringNoParams()]
+	mt, ok := rb.Content[mediatype.TextPlain.Essence()]
 	if !ok {
-		t.Fatalf("missing %s content: %#v", mediatypes.TextPlain.StringNoParams(), rb.Content)
+		t.Fatalf("missing %s content: %#v", mediatype.TextPlain.Essence(), rb.Content)
 	}
 	b, err := json.Marshal(mt.Schema)
 	if err != nil {
@@ -1272,24 +1277,24 @@ func TestPutResponses(t *testing.T) {
 	fileSchema := func(language.Tag) schema.Root {
 		s := schema.New(schema.String)
 		s.XConstraints = schema.Constraints{MaxBytes: 1024}
-		return schema.NewRootFrom(httpath.MustPath("/docs/schemas/texts/item/file"), s)
+		return schema.NewRootFrom(routepath.MustPath("/docs/schemas/texts/item/file"), s)
 	}
 	makeRes := func(precond bool) *meta.Resource {
 		t.Helper()
 		res, err := meta.NewResource(
-			httpath.MustPathTemplate("/texts/{textID}/file"),
-			map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+			routepath.MustTemplate("/texts/{textID}/file"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 			textFn("File"),
 			textFn("File desc"),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.TextPlain, Schema: fileSchema, EtagStrong: true},
+					{Type: mediatype.TextPlain, Schema: fileSchema, EtagStrong: true},
 				},
 				CacheControl: cache.NoCache,
 			},
 			nil,
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/texts/file"),
+				DocPath:         routepath.MustPath("/docs/texts/file"),
 				ModifiedSuccess: textFn("File updated"),
 				Put: &meta.Put{
 					PreconditionRequired: precond,
@@ -1325,7 +1330,7 @@ func TestPutResponses(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing 422 response")
 		}
-		b422, err := json.Marshal(resp422.Content[mediatypes.ProblemJSON.String()].Schema)
+		b422, err := json.Marshal(resp422.Content[mediatype.ProblemJSON.String()].Schema)
 		if err != nil {
 			t.Fatalf("json.Marshal(422 schema): %v", err)
 		}
@@ -1346,7 +1351,7 @@ func TestPutResponses(t *testing.T) {
 			}
 		}
 		for _, code := range []string{"412", "428"} {
-			b, err := json.Marshal(got[code].Content[mediatypes.ProblemJSON.String()].Schema)
+			b, err := json.Marshal(got[code].Content[mediatype.ProblemJSON.String()].Schema)
 			if err != nil {
 				t.Fatalf("json.Marshal(%s schema): %v", code, err)
 			}
@@ -1379,7 +1384,7 @@ func TestPatchParams(t *testing.T) {
 	t.Run("preferences only emits inline Prefer header with enum", func(t *testing.T) {
 		c := newComponents()
 		got := patchParams(&meta.Patch{
-			Preferences: meta.Preferences{meta.ReturnMinimal, meta.HandlingLenient},
+			Preferences: prefer.Preferences{prefer.ReturnMinimal, prefer.HandlingLenient},
 		}, &c)
 		if len(got) != 1 {
 			t.Fatalf("len(got) = %d, want 1 (%#v)", len(got), got)
@@ -1400,7 +1405,7 @@ func TestPatchParams(t *testing.T) {
 		c := newComponents()
 		got := patchParams(&meta.Patch{
 			PreconditionRequired: true,
-			Preferences:          meta.Preferences{meta.ReturnMinimal},
+			Preferences:          prefer.Preferences{prefer.ReturnMinimal},
 		}, &c)
 		if len(got) != 2 || got[0].Ref != "#/components/parameters/If-Match" || got[1].Name != "Prefer" {
 			t.Errorf("got = %#v", got)
@@ -1413,28 +1418,28 @@ func TestPatchRequestBody(t *testing.T) {
 		return func(language.Tag) string { return s }
 	}
 	itemSchema := func(language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/texts/item"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/texts/item"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 	}
 
 	t.Run("merge-patch with JSON GET schema derives MergePatch ref", func(t *testing.T) {
 		res, err := meta.NewResource(
-			httpath.MustPathTemplate("/texts/{textID}"),
-			map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+			routepath.MustTemplate("/texts/{textID}"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 			textFn("Text item"),
 			textFn("Text item desc"),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.JSON, Schema: itemSchema, EtagStrong: true},
+					{Type: mediatype.JSON, Schema: itemSchema, EtagStrong: true},
 				},
 			},
 			nil,
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/texts/item"),
+				DocPath:         routepath.MustPath("/docs/texts/item"),
 				ModifiedSuccess: textFn("Text updated"),
 				Patch: &meta.Patch{
-					ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+					ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 					MaxContentSize: 1024,
 				},
 			},
@@ -1447,9 +1452,9 @@ func TestPatchRequestBody(t *testing.T) {
 		if !rb.Required {
 			t.Errorf("Required = false, want true")
 		}
-		mt, ok := rb.Content[mediatypes.MergePatchJSON.String()]
+		mt, ok := rb.Content[mediatype.MergePatchJSON.String()]
 		if !ok {
-			t.Fatalf("missing %s content: %#v", mediatypes.MergePatchJSON, rb.Content)
+			t.Fatalf("missing %s content: %#v", mediatype.MergePatchJSON, rb.Content)
 		}
 		b, err := json.Marshal(mt.Schema)
 		if err != nil {
@@ -1462,21 +1467,21 @@ func TestPatchRequestBody(t *testing.T) {
 
 	t.Run("fallback to object schema when PatchSchema is nil", func(t *testing.T) {
 		res, err := meta.NewResource(
-			httpath.MustPathTemplate("/texts/{textID}"),
-			map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+			routepath.MustTemplate("/texts/{textID}"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 			textFn("Text item"),
 			textFn("Text item desc"),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML},
+					{Type: mediatype.HTML},
 				},
 			},
 			nil,
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/texts/item"),
+				DocPath:         routepath.MustPath("/docs/texts/item"),
 				ModifiedSuccess: textFn("Text updated"),
 				Patch: &meta.Patch{
-					ContentTypes:   mediatypes.Types{mediatypes.JSON},
+					ContentTypes:   mediatype.Types{mediatype.JSON},
 					MaxContentSize: 1024,
 				},
 			},
@@ -1489,9 +1494,9 @@ func TestPatchRequestBody(t *testing.T) {
 		if !rb.Required {
 			t.Errorf("Required = false, want true")
 		}
-		mt, ok := rb.Content[mediatypes.JSON.String()]
+		mt, ok := rb.Content[mediatype.JSON.String()]
 		if !ok {
-			t.Fatalf("missing %s content: %#v", mediatypes.JSON, rb.Content)
+			t.Fatalf("missing %s content: %#v", mediatype.JSON, rb.Content)
 		}
 		if mt.Schema.Type != schema.Object {
 			t.Errorf("schema.Type = %v, want object", mt.Schema.Type)
@@ -1504,30 +1509,30 @@ func TestPatchResponses(t *testing.T) {
 		return func(language.Tag) string { return s }
 	}
 	itemSchema := func(language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/texts/item"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/texts/item"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 	}
-	makeRes := func(precond bool, prefs meta.Preferences) *meta.Resource {
+	makeRes := func(precond bool, prefs prefer.Preferences) *meta.Resource {
 		t.Helper()
 		res, err := meta.NewResource(
-			httpath.MustPathTemplate("/texts/{textID}"),
-			map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+			routepath.MustTemplate("/texts/{textID}"),
+			map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 			textFn("Text item"),
 			textFn("Text item desc"),
 			meta.Get{
 				Responses: meta.Responses{
-					{Type: mediatypes.HTML},
-					{Type: mediatypes.JSON, Schema: itemSchema, EtagStrong: true},
+					{Type: mediatype.HTML},
+					{Type: mediatype.JSON, Schema: itemSchema, EtagStrong: true},
 				},
 				CacheControl: cache.NoCache,
 			},
 			nil,
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/texts/item"),
+				DocPath:         routepath.MustPath("/docs/texts/item"),
 				ModifiedSuccess: textFn("Text updated"),
 				Patch: &meta.Patch{
-					ContentTypes:         mediatypes.Types{mediatypes.MergePatchJSON},
+					ContentTypes:         mediatype.Types{mediatype.MergePatchJSON},
 					MaxContentSize:       1024,
 					Preferences:          prefs,
 					PreconditionRequired: precond,
@@ -1559,7 +1564,7 @@ func TestPatchResponses(t *testing.T) {
 		if _, hasPref := resp200.Headers["Preference-Applied"]; hasPref {
 			t.Errorf("200 unexpectedly includes Preference-Applied header")
 		}
-		if _, ok := resp200.Content[mediatypes.JSON.String()]; !ok {
+		if _, ok := resp200.Content[mediatype.JSON.String()]; !ok {
 			t.Errorf("200 missing JSON content: %#v", resp200.Content)
 		}
 		if _, ok := got["422"]; !ok {
@@ -1574,7 +1579,7 @@ func TestPatchResponses(t *testing.T) {
 
 	t.Run("with precondition and return=minimal + handling=lenient", func(t *testing.T) {
 		c := newComponents()
-		got := patchResponses(makeRes(true, meta.Preferences{meta.ReturnMinimal, meta.HandlingLenient}), &c, language.English)
+		got := patchResponses(makeRes(true, prefer.Preferences{prefer.ReturnMinimal, prefer.HandlingLenient}), &c, language.English)
 		if len(got) != 5 {
 			t.Fatalf("len(got) = %d, want 5 (%#v)", len(got), got)
 		}

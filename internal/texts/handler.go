@@ -2,7 +2,6 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
@@ -10,6 +9,8 @@ import (
 	"html/template"
 	"net/http"
 	"time"
+
+	"github.com/gitB3tter/httpkit/routepath"
 
 	"golang.org/x/text/language"
 )
@@ -109,7 +110,7 @@ func NewHandler(service *catalog.Service, baseTemplates *ui.BaseTemplates, meta 
 	return h, nil
 }
 
-func setFlash(w http.ResponseWriter, path httpath.Path, name flashName) {
+func setFlash(w http.ResponseWriter, path routepath.Path, name flashName) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     string(name),
 		Path:     path.String(),
@@ -121,7 +122,7 @@ func setFlash(w http.ResponseWriter, path httpath.Path, name flashName) {
 
 // consumeFlash clears every cookie matching names on path and returns the first
 // match according to the caller's priority order in names.
-func consumeFlash(w http.ResponseWriter, r *http.Request, path httpath.Path, names ...flashName) (flashName, bool) {
+func consumeFlash(w http.ResponseWriter, r *http.Request, path routepath.Path, names ...flashName) (flashName, bool) {
 
 	var matched flashName
 	if r.Method == http.MethodGet {

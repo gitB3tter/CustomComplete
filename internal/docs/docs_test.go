@@ -5,7 +5,6 @@ import (
 	"customcomplete/internal/errs"
 	"customcomplete/internal/home"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/suggestions"
@@ -17,6 +16,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
@@ -60,7 +61,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 	for _, langTag := range i18n.SupportedLanguages {
 		t.Run(langTag.String(), func(t *testing.T) {
 			for _, indexPath := range []string{routes.DocsPath.String()} {
-				for _, accept := range []mediatypes.Type{mediatypes.HTML, mediatypes.LinksetJSON} {
+				for _, accept := range []mediatype.Type{mediatype.HTML, mediatype.LinksetJSON} {
 					req := httptest.NewRequest(http.MethodGet, indexPath, nil)
 					req.Header.Set("Accept", accept.String())
 					req.Header.Set("Accept-Language", langTag.String())
@@ -73,7 +74,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 					if strings.Contains(body, "%!") {
 						t.Errorf("GET %s (%s) body contains fmt error marker %%!", indexPath, accept)
 					}
-					if accept == mediatypes.HTML {
+					if accept == mediatype.HTML {
 						if count := strings.Count(body, "<main"); count != 1 {
 							t.Errorf("GET %s HTML has %d <main> elements, want 1", indexPath, count)
 						}
@@ -86,7 +87,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 
 			for _, pat := range mergedMeta.SortedPatterns() {
 				mp := mergedMeta.MustResource(pat)
-				for _, accept := range []mediatypes.Type{mediatypes.HTML, mediatypes.Markdown} {
+				for _, accept := range []mediatype.Type{mediatype.HTML, mediatype.Markdown} {
 					req := httptest.NewRequest(http.MethodGet, mp.DocPath.String(), nil)
 					req.Header.Set("Accept", accept.String())
 					req.Header.Set("Accept-Language", langTag.String())
@@ -102,10 +103,10 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 					if !strings.Contains(body, pat.String()) {
 						t.Errorf("GET %s (%s) body missing pattern %q", mp.DocPath, accept, pat.String())
 					}
-					if accept == mediatypes.HTML && strings.Contains(body, `href=""`) {
+					if accept == mediatype.HTML && strings.Contains(body, `href=""`) {
 						t.Errorf("GET %s (%s) body contains empty href=\"\"", mp.DocPath, accept)
 					}
-					if accept == mediatypes.HTML {
+					if accept == mediatype.HTML {
 						if count := strings.Count(body, "<main"); count != 1 {
 							t.Errorf("GET %s HTML has %d <main> elements, want 1", mp.DocPath, count)
 						}
@@ -113,7 +114,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 							t.Errorf("GET %s HTML has %d <h1> elements, want 1", mp.DocPath, count)
 						}
 					}
-					if accept == mediatypes.Markdown && strings.Contains(body, `]()`) {
+					if accept == mediatype.Markdown && strings.Contains(body, `]()`) {
 						t.Errorf("GET %s (%s) body contains empty Markdown link ]()", mp.DocPath, accept)
 					}
 					for _, dead := range deadPrefixes {
@@ -121,10 +122,10 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 							t.Errorf("GET %s (%s) body contains dead link prefix %q", mp.DocPath, accept, dead)
 						}
 					}
-					if mp.DocPath == routes.DocsPath.Join("texts") && !strings.Contains(body, "no-cache") {
+					if mp.DocPath == routes.DocsPath.MustJoin("texts") && !strings.Contains(body, "no-cache") {
 						t.Errorf("GET %s (%s) body missing no-cache", mp.DocPath, accept)
 					}
-					if mp.DocPath == routes.DocsPath.Join("suggestions") {
+					if mp.DocPath == routes.DocsPath.MustJoin("suggestions") {
 						wantDefault := i18n.Translate(langTag, i18n.DocsConstraintsDefault, "5")
 						wantFormat := i18n.Translate(langTag, i18n.DocsConstraintsFormat, "uri-reference")
 						for _, want := range []string{wantDefault, wantFormat} {
@@ -133,7 +134,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 							}
 						}
 					}
-					if mp.DocPath == routes.DocsPath.Join("home") {
+					if mp.DocPath == routes.DocsPath.MustJoin("home") {
 						for _, want := range []string{
 							"service-doc",
 							routes.DocsPath.String(),
@@ -152,7 +153,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 
 			for _, relPath := range []string{docs.LinkRelsPath.String(), docs.LinkRelDeleteForm.String()} {
 				req := httptest.NewRequest(http.MethodGet, relPath, nil)
-				req.Header.Set("Accept", mediatypes.HTML.String())
+				req.Header.Set("Accept", mediatype.HTML.String())
 				req.Header.Set("Accept-Language", langTag.String())
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, req)
@@ -177,7 +178,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 				}
 			}
 
-			for _, optPath := range []string{routes.DocsPath.String(), docs.LinkRelsPath.String(), routes.DocsPath.Join("texts").String()} {
+			for _, optPath := range []string{routes.DocsPath.String(), docs.LinkRelsPath.String(), routes.DocsPath.MustJoin("texts").String()} {
 				req := httptest.NewRequest(http.MethodOptions, optPath, nil)
 				req.Header.Set("Accept-Language", langTag.String())
 				rec := httptest.NewRecorder()
@@ -202,7 +203,7 @@ func TestResourceDocsHTMLAndMarkdown(t *testing.T) {
 				{errs.SchemaPath.String(), routes.DocsPath.String()},
 			} {
 				req := httptest.NewRequest(http.MethodGet, ps.path, nil)
-				req.Header.Set("Accept", mediatypes.SchemaJSON.String())
+				req.Header.Set("Accept", mediatype.SchemaJSON.String())
 				req.Header.Set("Accept-Language", langTag.String())
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, req)

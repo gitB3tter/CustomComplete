@@ -1,11 +1,8 @@
 package meta
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,11 +10,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
 type ResourceConfig struct {
-	DocPath         httpath.Path
+	DocPath         routepath.Path
 	Post            *Post
 	Patch           *Patch
 	Put             *Put
@@ -25,7 +28,7 @@ type ResourceConfig struct {
 	Delete          *Delete
 }
 
-func NewResource(pattern httpath.Pattern, pathParams map[httpath.PathParam]schema.Schema, title, description i18n.TranslateFuncNoArgs, get Get, links Links, config ResourceConfig) (*Resource, error) {
+func NewResource(pattern routepath.Pattern, pathParams map[routepath.Param]schema.Schema, title, description i18n.TranslateFuncNoArgs, get Get, links Links, config ResourceConfig) (*Resource, error) {
 	if pattern == nil || pattern.IsZero() {
 		return nil, fmt.Errorf("pattern invalid")
 	}
@@ -159,7 +162,7 @@ func NewResource(pattern httpath.Pattern, pathParams map[httpath.PathParam]schem
 	}
 	for _, link := range links {
 		if link.external {
-			path, ok := link.pattern.(httpath.Path)
+			path, ok := link.pattern.(routepath.Path)
 			if !ok || path.IsZero() {
 				return nil, fmt.Errorf("external link (rel %q) requires non-zero path for pattern %s", link.rel, pattern)
 			}
@@ -214,20 +217,20 @@ func NewResource(pattern httpath.Pattern, pathParams map[httpath.PathParam]schem
 }
 
 type Resource struct {
-	pattern     httpath.Pattern
+	pattern     routepath.Pattern
 	title       i18n.TranslateFuncNoArgs
 	description i18n.TranslateFuncNoArgs
-	pathParams  map[httpath.PathParam]schema.Schema
+	pathParams  map[routepath.Param]schema.Schema
 	get         Get
 	links       Links
 	ResourceConfig
 }
 
-func (r Resource) Pattern() httpath.Pattern {
+func (r Resource) Pattern() routepath.Pattern {
 	return r.pattern
 }
 
-func (r Resource) PathParams() map[httpath.PathParam]schema.Schema {
+func (r Resource) PathParams() map[routepath.Param]schema.Schema {
 	return maps.Clone(r.pathParams)
 }
 
@@ -243,12 +246,12 @@ func (r Resource) Description(langTag language.Tag) string {
 	return r.description(langTag)
 }
 
-func (r Resource) PatchSchema(ct mediatypes.Type) schema.RootFunc {
+func (r Resource) PatchSchema(ct mediatype.Type) schema.RootFunc {
 	if r.Patch == nil {
 		return nil
 	}
-	if ct == mediatypes.MergePatchJSON {
-		if getSchema := r.get.Responses.Schema(mediatypes.JSON); getSchema != nil {
+	if ct == mediatype.MergePatchJSON {
+		if getSchema := r.get.Responses.Schema(mediatype.JSON); getSchema != nil {
 			return func(langTag language.Tag) schema.Root {
 				return getSchema(langTag).AsMergePatch()
 			}
@@ -294,7 +297,7 @@ func (r Resource) CORSHeaders(preflight bool) http.Header {
 	return header
 }
 
-func (r Resource) weblink(path httpath.Path, langTag language.Tag, rel weblinking.Rel) weblinking.Link {
+func (r Resource) weblink(path routepath.Path, langTag language.Tag, rel weblinking.Rel) weblinking.Link {
 	link := weblinking.New(rel, path.URL()).WithTitle(r.title(langTag))
 	if types := r.get.ResponseTypes(); len(types) == 1 {
 		link = link.WithType(types[0])
@@ -304,16 +307,16 @@ func (r Resource) weblink(path httpath.Path, langTag language.Tag, rel weblinkin
 
 type Link struct {
 	rel            weblinking.Rel
-	pattern        httpath.Pattern
+	pattern        routepath.Pattern
 	description    i18n.TranslateFuncNoArgs
 	selfQueryParam string
 	conditional    bool
 	external       bool
 	title          i18n.TranslateFuncNoArgs
-	mediaType      mediatypes.Type
+	mediaType      mediatype.Type
 }
 
-func NewMetaLink(rel weblinking.Rel, pattern httpath.Pattern, description i18n.TranslateFuncNoArgs) Link {
+func NewMetaLink(rel weblinking.Rel, pattern routepath.Pattern, description i18n.TranslateFuncNoArgs) Link {
 	return Link{
 		rel:         rel,
 		pattern:     pattern,
@@ -322,7 +325,7 @@ func NewMetaLink(rel weblinking.Rel, pattern httpath.Pattern, description i18n.T
 }
 
 // NewPathLink constructs a Link targeting a non-Resource path (for example /docs or /docs/specs).
-func NewPathLink(rel weblinking.Rel, path httpath.Path, title, description i18n.TranslateFuncNoArgs) Link {
+func NewPathLink(rel weblinking.Rel, path routepath.Path, title, description i18n.TranslateFuncNoArgs) Link {
 	return Link{
 		rel:         rel,
 		pattern:     path,
@@ -342,7 +345,7 @@ func (l Link) Conditional() Link {
 	return l
 }
 
-func (l Link) WithType(t mediatypes.Type) Link {
+func (l Link) WithType(t mediatype.Type) Link {
 	l.mediaType = t
 	return l
 }
@@ -359,7 +362,7 @@ func (l Link) IsExternal() bool {
 	return l.external
 }
 
-func (l Link) MediaType() mediatypes.Type {
+func (l Link) MediaType() mediatype.Type {
 	return l.mediaType
 }
 
@@ -374,7 +377,7 @@ func (l Link) Rel() weblinking.Rel {
 	return l.rel
 }
 
-func (l Link) Pattern() httpath.Pattern {
+func (l Link) Pattern() routepath.Pattern {
 	return l.pattern
 }
 
@@ -386,7 +389,7 @@ func (l Link) Description(langTag language.Tag) string {
 }
 
 func (l Link) weblink(langTag language.Tag) weblinking.Link {
-	link := weblinking.New(l.rel, l.pattern.(httpath.Path).URL()).WithTitle(l.title(langTag))
+	link := weblinking.New(l.rel, l.pattern.(routepath.Path).URL()).WithTitle(l.title(langTag))
 	if !l.mediaType.IsZero() {
 		link = link.WithType(l.mediaType)
 	}

@@ -3,16 +3,18 @@ package home
 import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/texts"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"net/http"
 	"time"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -23,7 +25,7 @@ var (
 )
 
 type homehandler struct {
-	content map[mediatypes.Type]map[language.Tag]transport.PrebakedContent
+	content map[mediatype.Type]map[language.Tag]transport.PrebakedContent
 	meta    meta.Meta
 }
 
@@ -35,9 +37,9 @@ func Meta() (meta.Resources, error) {
 		i18n.T(i18n.HomeMetaDescription),
 		meta.Get{
 			Responses: meta.Responses{
-				{Type: mediatypes.HTML, EtagStrong: true},
-				{Type: mediatypes.LinksetJSON, EtagStrong: true},
-				{Type: mediatypes.Linkset, EtagStrong: true},
+				{Type: mediatype.HTML, EtagStrong: true},
+				{Type: mediatype.LinksetJSON, EtagStrong: true},
+				{Type: mediatype.Linkset, EtagStrong: true},
 			},
 			CacheControl: cache.Public(time.Hour, 24*time.Hour),
 		},
@@ -53,7 +55,7 @@ func Meta() (meta.Resources, error) {
 				routes.DocsSpecsPath,
 				i18n.T(i18n.NavigationDocsSpecs),
 				i18n.T(i18n.DocsServiceDescDescription),
-			).WithType(mediatypes.OpenAPIJSON),
+			).WithType(mediatype.OpenAPIJSON),
 			meta.NewMetaLink(
 				weblinking.Related,
 				texts.CollectionPath,
@@ -66,7 +68,7 @@ func Meta() (meta.Resources, error) {
 			),
 		},
 		meta.ResourceConfig{
-			DocPath: routes.DocsPath.Join("home"),
+			DocPath: routes.DocsPath.MustJoin("home"),
 		},
 	)
 	if err != nil {
@@ -82,10 +84,10 @@ func (h *homehandler) Register(mux *transport.Mux) {
 }
 
 func NewHandler(baseTemplates *ui.BaseTemplates, m meta.Meta) (*homehandler, error) {
-	content := map[mediatypes.Type]map[language.Tag]transport.PrebakedContent{
-		mediatypes.HTML:        make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
-		mediatypes.LinksetJSON: make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
-		mediatypes.Linkset:     make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+	content := map[mediatype.Type]map[language.Tag]transport.PrebakedContent{
+		mediatype.HTML:        make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+		mediatype.LinksetJSON: make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
+		mediatype.Linkset:     make(map[language.Tag]transport.PrebakedContent, len(i18n.SupportedLanguages)),
 	}
 	data := make(map[language.Tag]any, len(i18n.SupportedLanguages))
 
@@ -99,26 +101,26 @@ func NewHandler(baseTemplates *ui.BaseTemplates, m meta.Meta) (*homehandler, err
 				Title:           res.Title(),
 				Lang:            langTag,
 				MetaDescription: res.Description(),
-				Links:           res.Links(mediatypes.HTML, nil),
+				Links:           res.Links(mediatype.HTML, nil),
 			},
 		}
 
-		linkset := res.Links(mediatypes.Linkset, nil).Linkset()
-		content[mediatypes.Linkset][langTag] = transport.NewPrebakedContent([]byte(linkset), mediatypes.Linkset)
+		linkset := res.Links(mediatype.Linkset, nil).Linkset()
+		content[mediatype.Linkset][langTag] = transport.NewPrebakedContent([]byte(linkset), mediatype.Linkset)
 
-		linksetJSON, err := res.Links(mediatypes.LinksetJSON, nil).MarshalJSON()
+		linksetJSON, err := res.Links(mediatype.LinksetJSON, nil).MarshalJSON()
 		if err != nil {
 			return nil, err
 		}
-		content[mediatypes.LinksetJSON][langTag] = transport.NewPrebakedContent(linksetJSON, mediatypes.LinksetJSON)
+		content[mediatype.LinksetJSON][langTag] = transport.NewPrebakedContent(linksetJSON, mediatype.LinksetJSON)
 	}
 
-	htmlBytes, err := baseTemplates.Prebake(mediatypes.HTML, []string{tmpl}, data)
+	htmlBytes, err := baseTemplates.Prebake(mediatype.HTML, []string{tmpl}, data)
 	if err != nil {
 		return nil, err
 	}
 	for langTag, b := range htmlBytes {
-		content[mediatypes.HTML][langTag] = transport.NewPrebakedContent(b, mediatypes.HTML)
+		content[mediatype.HTML][langTag] = transport.NewPrebakedContent(b, mediatype.HTML)
 	}
 
 	return &homehandler{content: content, meta: m}, nil
@@ -145,6 +147,6 @@ func (h *homehandler) options(w http.ResponseWriter, r *http.Request) {
 	langTag := i18n.LangTagFromContext(r.Context())
 	res := h.meta.Must(routes.RootPath, langTag, nil)
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, nil).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, nil).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }

@@ -4,9 +4,7 @@ import (
 	"context"
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
@@ -19,6 +17,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
@@ -27,8 +29,8 @@ var (
 	templateStatusHTML string
 	//go:embed partials/status.html
 	templateStatusPartialsHTML string
-	StatusPathPattern          httpath.PathTemplate = ItemPathPattern.Join("status")
-	StatusSchemaPath           httpath.Path         = schemaPath.Join("item", "status")
+	StatusPathPattern          routepath.Template = ItemPathPattern.MustJoin("status")
+	StatusSchemaPath           routepath.Path     = schemaPath.MustJoin("item", "status")
 )
 
 func getStatusTranslation(status catalog.SourceStatus, langTag language.Tag) string {
@@ -128,7 +130,7 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 	links := res.Links(responseType, itemExpand(doc))
 
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		output, err := ui.BufferHTML(h.statusTemplate[langTag], struct {
 			Base   ui.BaseDataHTML
 			Status StatusData
@@ -153,7 +155,7 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", links.String())
 		transport.Write(ctx, w, output, responseType, http.StatusOK)
 		return
-	case mediatypes.JSON:
+	case mediatype.JSON:
 		snapshot := StatusSnapshot{
 			StatusData: StatusData{
 				Status:  doc.Status,
@@ -176,7 +178,7 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Link", links.String())
 		transport.Write(ctx, w, body, responseType, http.StatusOK)
 		return
-	case mediatypes.TextEventStream:
+	case mediatype.TextEventStream:
 		//no more progress events updates
 		if doc.Status == catalog.StatusComplete || doc.Status == catalog.StatusFailed {
 			transport.SetHeaders(w.Header(), res.GetHeaders(responseType))
@@ -319,7 +321,7 @@ func (h *handler) statusOptions(w http.ResponseWriter, r *http.Request) {
 	res := h.meta.Must(StatusPathPattern, langTag, itemParams(docID))
 
 	transport.SetHeaders(w.Header(), res.OptionsHeaders())
-	w.Header().Set("Link", res.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	w.Header().Set("Link", res.Links(mediatype.Type{}, itemExpand(doc)).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }
 

@@ -5,9 +5,7 @@ import (
 	"customcomplete/internal/catalog"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/progress"
 	"customcomplete/internal/routes"
@@ -15,7 +13,6 @@ import (
 	"customcomplete/internal/store"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +22,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -138,7 +141,7 @@ func setupSuggestionsTestMux(t *testing.T) (http.Handler, *catalog.Service, stor
 	if err != nil {
 		t.Fatalf("parse origin: %v", err)
 	}
-	weblinking.Init(origin)
+	routes.InitOrigin(origin)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
 	rw, err := store.GetReadWrite(dbPath)
@@ -164,21 +167,21 @@ func setupSuggestionsTestMux(t *testing.T) (http.Handler, *catalog.Service, stor
 	if err != nil {
 		t.Fatalf("Meta: %v", err)
 	}
-	stubGet := meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}}
-	rootRes, err := meta.NewResource(routes.RootPath, nil, i18n.T(i18n.NavigationHome), i18n.T(i18n.HomeMetaDescription), stubGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.Join("home")})
+	stubGet := meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}}
+	rootRes, err := meta.NewResource(routes.RootPath, nil, i18n.T(i18n.NavigationHome), i18n.T(i18n.HomeMetaDescription), stubGet, nil, meta.ResourceConfig{DocPath: routes.DocsPath.MustJoin("home")})
 	if err != nil {
 		t.Fatalf("NewResource RootPath: %v", err)
 	}
 	itemRes, err := meta.NewResource(
 		routes.TextsItemPattern,
-		map[httpath.PathParam]schema.Schema{
+		map[routepath.Param]schema.Schema{
 			routes.TextIDParam: schema.New(schema.Integer).WithMinimum(1),
 		},
 		i18n.T(i18n.NavigationTextsItem),
 		i18n.T(i18n.TextsItemDescription),
 		stubGet,
 		nil,
-		meta.ResourceConfig{DocPath: routes.DocsPath.Join("texts-item")},
+		meta.ResourceConfig{DocPath: routes.DocsPath.MustJoin("texts-item")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource TextsItemPattern: %v", err)
@@ -223,8 +226,8 @@ type decodedProblem struct {
 
 func assertProblemJSONDescribedBy(t *testing.T, rec *httptest.ResponseRecorder, wantSchema string) decodedProblem {
 	t.Helper()
-	if got := rec.Header().Get("Content-Type"); got != mediatypes.ProblemJSON.String() {
-		t.Errorf("Content-Type = %q, want %q", got, mediatypes.ProblemJSON.String())
+	if got := rec.Header().Get("Content-Type"); got != mediatype.ProblemJSON.String() {
+		t.Errorf("Content-Type = %q, want %q", got, mediatype.ProblemJSON.String())
 	}
 	link := rec.Header().Get("Link")
 	if !strings.Contains(link, `rel="describedby"`) || !strings.Contains(link, wantSchema) {
@@ -300,7 +303,7 @@ func TestSuggestResponses(t *testing.T) {
 				}
 
 				reqHTML := httptest.NewRequest(http.MethodGet, tc.target, nil)
-				reqHTML.Header.Set("Accept", mediatypes.HTML.String())
+				reqHTML.Header.Set("Accept", mediatype.HTML.String())
 				recHTML := httptest.NewRecorder()
 				handler.ServeHTTP(recHTML, reqHTML)
 				if recHTML.Code != http.StatusUnprocessableEntity {
@@ -327,8 +330,8 @@ func TestSuggestResponses(t *testing.T) {
 					t.Fatalf("TextPlain status = %d, want %d", recText.Code, http.StatusUnprocessableEntity)
 				}
 				assertErrorHeaders(t, recText.Header())
-				if got := recText.Header().Get("Content-Type"); got != mediatypes.TextPlain.String() {
-					t.Errorf("TextPlain Content-Type = %q, want %q", got, mediatypes.TextPlain.String())
+				if got := recText.Header().Get("Content-Type"); got != mediatype.TextPlain.String() {
+					t.Errorf("TextPlain Content-Type = %q, want %q", got, mediatype.TextPlain.String())
 				}
 				if strings.TrimSpace(recText.Body.String()) == "" {
 					t.Errorf("TextPlain body is empty")
@@ -378,7 +381,7 @@ func TestSuggestResponses(t *testing.T) {
 		}
 
 		reqHTML := httptest.NewRequest(http.MethodGet, target, nil)
-		reqHTML.Header.Set("Accept", mediatypes.HTML.String())
+		reqHTML.Header.Set("Accept", mediatype.HTML.String())
 		recHTML := httptest.NewRecorder()
 		handler.ServeHTTP(recHTML, reqHTML)
 		if recHTML.Code != http.StatusConflict {
@@ -427,7 +430,7 @@ func TestSuggestResponses(t *testing.T) {
 		}
 
 		reqHTML := httptest.NewRequest(http.MethodGet, "/suggestions", nil)
-		reqHTML.Header.Set("Accept", mediatypes.HTML.String())
+		reqHTML.Header.Set("Accept", mediatype.HTML.String())
 		recHTML := httptest.NewRecorder()
 		handler.ServeHTTP(recHTML, reqHTML)
 		if recHTML.Code != http.StatusInternalServerError {
@@ -448,7 +451,7 @@ func TestSuggestResponses(t *testing.T) {
 		handler, _, _ := setupSuggestionsTestMux(t)
 
 		req := httptest.NewRequest(http.MethodGet, "/suggestions", nil)
-		req.Header.Set("Accept", mediatypes.HTML.String())
+		req.Header.Set("Accept", mediatype.HTML.String())
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -468,7 +471,7 @@ func TestSuggestResponses(t *testing.T) {
 		handler, _, _ := setupSuggestionsTestMux(t)
 
 		req200 := httptest.NewRequest(http.MethodGet, "/suggestions?text=zzzzz", nil)
-		req200.Header.Set("Accept", mediatypes.HTML.String())
+		req200.Header.Set("Accept", mediatype.HTML.String())
 		rec200 := httptest.NewRecorder()
 		handler.ServeHTTP(rec200, req200)
 		if rec200.Code != http.StatusOK {
@@ -480,7 +483,7 @@ func TestSuggestResponses(t *testing.T) {
 		}
 
 		req304 := httptest.NewRequest(http.MethodGet, "/suggestions?text=zzzzz", nil)
-		req304.Header.Set("Accept", mediatypes.HTML.String())
+		req304.Header.Set("Accept", mediatype.HTML.String())
 		req304.Header.Set("If-None-Match", etag)
 		rec304 := httptest.NewRecorder()
 		handler.ServeHTTP(rec304, req304)
@@ -525,13 +528,13 @@ func TestSuggestResponses(t *testing.T) {
 			return rec
 		}
 
-		recHTML := get(mediatypes.HTML.String(), "en")
+		recHTML := get(mediatype.HTML.String(), "en")
 		if strings.Contains(recHTML.Body.String(), `id="error-summary"`) || strings.Contains(recHTML.Body.String(), `class="banner"`) {
 			t.Errorf("normal suggestions HTML unexpectedly rendered #error-summary or .banner")
 		}
-		recJSON := get(mediatypes.LinksetJSON.String(), "en")
-		recLinkset := get(mediatypes.Linkset.String(), "en")
-		recHTMLDe := get(mediatypes.HTML.String(), "de")
+		recJSON := get(mediatype.LinksetJSON.String(), "en")
+		recLinkset := get(mediatype.Linkset.String(), "en")
+		recHTMLDe := get(mediatype.HTML.String(), "de")
 
 		etagHTML := recHTML.Header().Get("ETag")
 		etagJSON := recJSON.Header().Get("ETag")
@@ -567,7 +570,7 @@ func TestSuggestResponses(t *testing.T) {
 		handler, _, _ := setupSuggestionsTestMux(t)
 		longText := strings.Repeat("word", 1500)
 		req := httptest.NewRequest(http.MethodGet, "/suggestions?text="+longText, nil)
-		req.Header.Set("Accept", mediatypes.LinksetJSON.String())
+		req.Header.Set("Accept", mediatype.LinksetJSON.String())
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 

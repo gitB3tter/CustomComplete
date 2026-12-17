@@ -3,17 +3,21 @@ package docs
 import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -24,10 +28,10 @@ func docsTitle(langTag language.Tag, title string) string {
 }
 
 type attachment struct {
-	Path        httpath.Path
+	Path        routepath.Path
 	Filename    constraints.SafeFilename
 	FileSizeFmt string
-	Type        mediatypes.Type
+	Type        mediatype.Type
 	TypeMeta    schema.TypeMeta
 }
 
@@ -45,7 +49,7 @@ type linkrel struct {
 	Rel         weblinking.Rel
 	RelLink     string
 	Title       string
-	TargetDoc   httpath.Path
+	TargetDoc   routepath.Path
 	Description string
 }
 
@@ -64,7 +68,7 @@ func extensionRelLink(rel weblinking.Rel) string {
 }
 
 type responseRow struct {
-	Type         mediatypes.Type
+	Type         mediatype.Type
 	Label        string
 	CacheControl cache.Control
 	Schema       *attachment
@@ -76,7 +80,7 @@ type responseTable struct {
 }
 
 type request struct {
-	ContentType mediatypes.Type
+	ContentType mediatype.Type
 	Label       string
 	Schema      *attachment
 	Fields      []field
@@ -84,12 +88,12 @@ type request struct {
 
 type operationDoc struct {
 	Method            string
-	ContentTypes      mediatypes.Types
+	ContentTypes      mediatype.Types
 	MaxContentSizeFmt string
-	Preferences       meta.Preferences
+	Preferences       prefer.Preferences
 	Requests          []request
 	RedirectTitle     string
-	RedirectDoc       httpath.Path
+	RedirectDoc       routepath.Path
 }
 
 type field struct {
@@ -137,7 +141,7 @@ func formatFields(langTag language.Tag, root schema.Root) []field {
 
 		var typ string
 		if !prop.ContentMediaType.IsZero() {
-			typ = prop.ContentMediaType.StringNoParams()
+			typ = prop.ContentMediaType.Essence()
 		} else {
 			typ = formatSchemaType(prop.Type)
 		}

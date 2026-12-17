@@ -1,17 +1,22 @@
 package transport
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -22,10 +27,10 @@ func testConstText(s string) i18n.TranslateFuncNoArgs {
 	}
 }
 
-func testNewMetaPath(t *testing.T, pat httpath.Pattern, pathParams map[httpath.PathParam]schema.Schema, title string, links meta.Links, cfg meta.ResourceConfig) *meta.Resource {
+func testNewMetaPath(t *testing.T, pat routepath.Pattern, pathParams map[routepath.Param]schema.Schema, title string, links meta.Links, cfg meta.ResourceConfig) *meta.Resource {
 	t.Helper()
 	if cfg.DocPath.IsZero() {
-		cfg.DocPath = httpath.MustPath("/docs").Join(strings.ToLower(strings.ReplaceAll(title, " ", "-")))
+		cfg.DocPath = routepath.MustPath("/docs").MustJoin(strings.ToLower(strings.ReplaceAll(title, " ", "-")))
 	}
 	if (cfg.Post != nil || cfg.Patch != nil || cfg.Put != nil) && cfg.ModifiedSuccess == nil {
 		cfg.ModifiedSuccess = testConstText(title + " modified")
@@ -38,7 +43,7 @@ func testNewMetaPath(t *testing.T, pat httpath.Pattern, pathParams map[httpath.P
 		pathParams,
 		testConstText(title),
 		testConstText(title+" desc"),
-		meta.Get{Responses: meta.Responses{{Type: mediatypes.HTML}}},
+		meta.Get{Responses: meta.Responses{{Type: mediatype.HTML}}},
 		links,
 		cfg,
 	)
@@ -51,13 +56,13 @@ func testNewMetaPath(t *testing.T, pat httpath.Pattern, pathParams map[httpath.P
 func noopHandler(w http.ResponseWriter, r *http.Request) {}
 
 func TestVerifyMux(t *testing.T) {
-	rootPath := httpath.MustPath("/")
-	textsPath := httpath.MustPath("/texts")
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	deleteFallback := httpath.MustPathTemplate("/texts/{textID}/delete")
+	rootPath := routepath.MustPath("/")
+	textsPath := routepath.MustPath("/texts")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	deleteFallback := routepath.MustTemplate("/texts/{textID}/delete")
 
-	itemParams := map[httpath.PathParam]schema.Schema{
-		"textID": schema.New(schema.String),
+	itemParams := map[routepath.Param]schema.Schema{
+		routepath.MustParam("textID"): schema.New(schema.String),
 	}
 
 	buildFullMeta := func(t *testing.T) meta.Meta {
@@ -70,24 +75,24 @@ func TestVerifyMux(t *testing.T) {
 			meta.Get{
 				Responses: meta.Responses{
 					{
-						Type: mediatypes.TextPlain,
+						Type: mediatype.TextPlain,
 						Schema: func(language.Tag) schema.Root {
 							s := schema.New(schema.String)
 							s.XConstraints.MaxBytes = 1024
-							return schema.NewRootFrom(httpath.MustPath("/docs/schemas/texts/item"), s)
+							return schema.NewRootFrom(routepath.MustPath("/docs/schemas/texts/item"), s)
 						},
 					},
 				},
 			},
 			meta.Links{
 				meta.NewMetaLink(weblinking.Up, textsPath, testConstText("Texts")),
-				meta.NewMetaLink(weblinking.DeleteForm, deleteFallback, testConstText("Delete")),
+				meta.NewMetaLink(weblinking.Rel("http://example.com/docs/rels/delete-form"), deleteFallback, testConstText("Delete")),
 			},
 			meta.ResourceConfig{
-				DocPath:         httpath.MustPath("/docs/item"),
+				DocPath:         routepath.MustPath("/docs/item"),
 				ModifiedSuccess: testConstText("Item modified"),
 				Patch: &meta.Patch{
-					ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+					ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 					MaxContentSize: 1024,
 				},
 				Put: &meta.Put{},
@@ -112,7 +117,7 @@ func TestVerifyMux(t *testing.T) {
 				meta.NewMetaLink(weblinking.Item, itemPat, testConstText("Item")),
 			}, meta.ResourceConfig{
 				Post: &meta.Post{
-					Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+					Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 					MaxContentSize: 1024,
 					SuccessStatus:  http.StatusCreated,
 					Resource:       itemPat,
@@ -172,7 +177,7 @@ func TestVerifyMux(t *testing.T) {
 		m, err := meta.MergeMeta(meta.Config{}, meta.Resources{
 			textsPath: testNewMetaPath(t, textsPath, nil, "Texts", nil, meta.ResourceConfig{
 				Post: &meta.Post{
-					Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+					Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 					MaxContentSize: 1024,
 				},
 			}),
@@ -239,8 +244,8 @@ func TestVerifyMux(t *testing.T) {
 	})
 
 	t.Run("missing Delete.Redirect, Delete.Fallback, and MetaLink targets fail and aggregate", func(t *testing.T) {
-		redirectTarget := httpath.MustPath("/gone")
-		linkTarget := httpath.MustPath("/other")
+		redirectTarget := routepath.MustPath("/gone")
+		linkTarget := routepath.MustPath("/other")
 
 		m := meta.NewMeta(meta.Config{}, meta.Resources{
 			itemPat: testNewMetaPath(t, itemPat, itemParams, "Item", meta.Links{
@@ -275,8 +280,8 @@ func TestVerifyMux(t *testing.T) {
 	})
 
 	t.Run("missing DocPath, SpecsPath, path link, and schema targets fail and pass once registered", func(t *testing.T) {
-		docPath := httpath.MustPath("/docs/items")
-		schemaPath := httpath.MustPath("/docs/schemas/items")
+		docPath := routepath.MustPath("/docs/items")
+		schemaPath := routepath.MustPath("/docs/schemas/items")
 
 		mp, err := meta.NewResource(
 			textsPath,
@@ -286,7 +291,7 @@ func TestVerifyMux(t *testing.T) {
 			meta.Get{
 				Responses: meta.Responses{
 					{
-						Type: mediatypes.JSON,
+						Type: mediatype.JSON,
 						Schema: func(language.Tag) schema.Root {
 							return schema.NewRoot(schemaPath, map[string]schema.Schema{
 								"name": schema.New(schema.String),
@@ -336,7 +341,7 @@ func TestVerifyMux(t *testing.T) {
 	})
 
 	t.Run("unregistered Get.Errors schema path fails and passes once registered", func(t *testing.T) {
-		docPath := httpath.MustPath("/docs/items")
+		docPath := routepath.MustPath("/docs/items")
 
 		mp, err := meta.NewResource(
 			textsPath,
@@ -344,7 +349,7 @@ func TestVerifyMux(t *testing.T) {
 			testConstText("Texts"),
 			testConstText("Texts desc"),
 			meta.Get{
-				Responses: meta.Responses{{Type: mediatypes.HTML}},
+				Responses: meta.Responses{{Type: mediatype.HTML}},
 				Errors: map[int]meta.Error{
 					http.StatusConflict: {
 						Schema:      ProblemErrorsPath,
@@ -385,7 +390,7 @@ func TestVerifyMux(t *testing.T) {
 	})
 
 	t.Run("unregistered ProblemSchemas fail and pass once registered", func(t *testing.T) {
-		docPath := httpath.MustPath("/docs/items")
+		docPath := routepath.MustPath("/docs/items")
 		mp := testNewMetaPath(t, textsPath, nil, "Texts", nil, meta.ResourceConfig{DocPath: docPath})
 		m := meta.NewMeta(meta.Config{}, meta.Resources{textsPath: mp})
 
@@ -414,11 +419,11 @@ func TestVerifyMux(t *testing.T) {
 }
 
 func TestMuxOverlapAndMethodDispatch(t *testing.T) {
-	textsPath := httpath.MustPath("/texts")
-	newFormPath := httpath.MustPath("/texts/new")
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	itemParams := map[httpath.PathParam]schema.Schema{
-		"textID": schema.New(schema.String),
+	textsPath := routepath.MustPath("/texts")
+	newFormPath := routepath.MustPath("/texts/new")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	itemParams := map[routepath.Param]schema.Schema{
+		routepath.MustParam("textID"): schema.New(schema.String),
 	}
 
 	m, err := meta.MergeMeta(meta.Config{}, meta.Resources{
@@ -430,11 +435,11 @@ func TestMuxOverlapAndMethodDispatch(t *testing.T) {
 			meta.NewMetaLink(weblinking.Up, textsPath, testConstText("Texts")),
 		}, meta.ResourceConfig{
 			Post: &meta.Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 1024,
 			},
 			Patch: &meta.Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 1024,
 			},
 			Delete: &meta.Delete{
@@ -537,8 +542,8 @@ func TestMuxOverlapAndMethodDispatch(t *testing.T) {
 			body        string
 			wantHandler string
 		}{
-			{http.MethodPost, mediatypes.URLEncoded.String(), "name=ok", "item:POST"},
-			{http.MethodPatch, mediatypes.MergePatchJSON.String(), `{"name":"ok"}`, "item:PATCH"},
+			{http.MethodPost, mediatype.URLEncoded.String(), "name=ok", "item:POST"},
+			{http.MethodPatch, mediatype.MergePatchJSON.String(), `{"name":"ok"}`, "item:PATCH"},
 			{http.MethodDelete, "", "", "item:DELETE"},
 		} {
 			req := httptest.NewRequest(tc.method, "/texts/123", strings.NewReader(tc.body))
@@ -572,24 +577,24 @@ func TestMuxOverlapAndMethodDispatch(t *testing.T) {
 }
 
 func TestMuxCORS(t *testing.T) {
-	itemsPat := httpath.MustPath("/items")
-	itemPat := httpath.MustPathTemplate("/items/{id}")
+	itemsPat := routepath.MustPath("/items")
+	itemPat := routepath.MustTemplate("/items/{id}")
 
 	itemsRes := testNewMetaPath(t, itemsPat, nil, "Items", nil, meta.ResourceConfig{})
 	itemRes := testNewMetaPath(
 		t,
 		itemPat,
-		map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+		map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 		"Item",
 		nil,
 		meta.ResourceConfig{
 			Post: &meta.Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 64,
-				Preferences:    meta.Preferences{meta.ReturnMinimal},
+				Preferences:    prefer.Preferences{prefer.ReturnMinimal},
 			},
 			Patch: &meta.Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 64,
 			},
 			Delete: &meta.Delete{Redirect: itemsPat},
@@ -706,11 +711,11 @@ func TestMuxCORS(t *testing.T) {
 		}{
 			{"GET", http.MethodGet, "", "", http.StatusOK},
 			{"HEAD", http.MethodHead, "", "", http.StatusOK},
-			{"POST", http.MethodPost, mediatypes.URLEncoded.String(), "a=1", http.StatusOK},
-			{"PATCH", http.MethodPatch, mediatypes.MergePatchJSON.String(), `{"a":1}`, http.StatusOK},
+			{"POST", http.MethodPost, mediatype.URLEncoded.String(), "a=1", http.StatusOK},
+			{"PATCH", http.MethodPatch, mediatype.MergePatchJSON.String(), `{"a":1}`, http.StatusOK},
 			{"DELETE", http.MethodDelete, "", "", http.StatusNoContent},
 			{"POST 415 via LimitBody", http.MethodPost, "application/xml", "<x/>", http.StatusUnsupportedMediaType},
-			{"POST 413 via LimitBody", http.MethodPost, mediatypes.URLEncoded.String(), strings.Repeat("a", 128), http.StatusRequestEntityTooLarge},
+			{"POST 413 via LimitBody", http.MethodPost, mediatype.URLEncoded.String(), strings.Repeat("a", 128), http.StatusRequestEntityTooLarge},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				req := httptest.NewRequest(tc.method, "/items/1", strings.NewReader(tc.body))

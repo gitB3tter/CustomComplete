@@ -1,22 +1,27 @@
 package meta
 
 import (
-	"customcomplete/internal/httpath"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-func mustNewResource(t *testing.T, pat httpath.Pattern, pathParams map[httpath.PathParam]schema.Schema, title string, links Links, cfg ResourceConfig) *Resource {
+func mustNewResource(t *testing.T, pat routepath.Pattern, pathParams map[routepath.Param]schema.Schema, title string, links Links, cfg ResourceConfig) *Resource {
 	t.Helper()
 	if cfg.DocPath.IsZero() {
-		cfg.DocPath = httpath.MustPath("/docs").Join(strings.ToLower(strings.ReplaceAll(title, " ", "-")))
+		cfg.DocPath = routepath.MustPath("/docs").MustJoin(strings.ToLower(strings.ReplaceAll(title, " ", "-")))
 	}
 	if (cfg.Post != nil || cfg.Patch != nil || cfg.Put != nil) && cfg.ModifiedSuccess == nil {
 		cfg.ModifiedSuccess = constText(title + " modified")
@@ -32,15 +37,15 @@ func mustNewResource(t *testing.T, pat httpath.Pattern, pathParams map[httpath.P
 }
 
 func TestMergeMeta(t *testing.T) {
-	idParam := map[httpath.PathParam]schema.Schema{
-		"id": schema.New(schema.String),
+	idParam := map[routepath.Param]schema.Schema{
+		routepath.MustParam("id"): schema.New(schema.String),
 	}
 
 	t.Run("valid merge across multiple maps", func(t *testing.T) {
-		itemsPath := httpath.MustPath("/items")
-		itemPat := httpath.MustPathTemplate("/items/{id}")
-		deletePat := httpath.MustPathTemplate("/items/{id}/delete")
-		docsPath := httpath.MustPath("/docs")
+		itemsPath := routepath.MustPath("/items")
+		itemPat := routepath.MustTemplate("/items/{id}")
+		deletePat := routepath.MustTemplate("/items/{id}/delete")
+		docsPath := routepath.MustPath("/docs")
 
 		m1 := Resources{
 			itemsPath: mustNewResource(t, itemsPath, nil, "Items", Links{
@@ -48,7 +53,7 @@ func TestMergeMeta(t *testing.T) {
 				NewMetaLink(weblinking.ServiceDoc, docsPath, constText("Docs")),
 			}, ResourceConfig{
 				Post: &Post{
-					Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+					Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 					MaxContentSize: 1024,
 					Resource:       itemPat,
 				},
@@ -76,13 +81,13 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("accepts external path link without matching Resource", func(t *testing.T) {
-		rootPath := httpath.MustPath("/")
-		docsPath := httpath.MustPath("/docs")
-		specsPath := httpath.MustPath("/docs/specs")
+		rootPath := routepath.MustPath("/")
+		docsPath := routepath.MustPath("/docs")
+		specsPath := routepath.MustPath("/docs/specs")
 
 		rootRes := mustNewResource(t, rootPath, nil, "Home", Links{
 			NewPathLink(weblinking.ServiceDoc, docsPath, constText("Documentation"), constText("Docs desc")),
-			NewPathLink(weblinking.ServiceDesc, specsPath, constText("OpenAPI"), constText("Spec desc")).WithType(mediatypes.OpenAPIJSON),
+			NewPathLink(weblinking.ServiceDesc, specsPath, constText("OpenAPI"), constText("Spec desc")).WithType(mediatype.OpenAPIJSON),
 		}, ResourceConfig{})
 
 		merged, err := MergeMeta(Config{RootPath: rootPath, SpecsPath: specsPath}, Resources{rootPath: rootRes})
@@ -95,7 +100,7 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects duplicate identical pattern without panicking", func(t *testing.T) {
-		p := httpath.MustPath("/dup")
+		p := routepath.MustPath("/dup")
 		m1 := Resources{p: mustNewResource(t, p, nil, "Dup1", nil, ResourceConfig{})}
 		m2 := Resources{p: mustNewResource(t, p, nil, "Dup2", nil, ResourceConfig{})}
 
@@ -105,7 +110,7 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects nil *Resource entry", func(t *testing.T) {
-		p := httpath.MustPath("/nil")
+		p := routepath.MustPath("/nil")
 		m := Resources{p: nil}
 
 		_, err := MergeMeta(Config{}, m)
@@ -118,8 +123,8 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("Parent and rootLink ignore nil *Resource entries from NewMeta", func(t *testing.T) {
-		rootPath := httpath.MustPath("/")
-		childPath := httpath.MustPath("/child")
+		rootPath := routepath.MustPath("/")
+		childPath := routepath.MustPath("/child")
 		child := mustNewResource(t, childPath, nil, "Child", Links{
 			NewMetaLink(weblinking.Up, rootPath, constText("Home")),
 		}, ResourceConfig{})
@@ -137,12 +142,12 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects missing Post.Resource", func(t *testing.T) {
-		p := httpath.MustPath("/items")
-		missing := httpath.MustPathTemplate("/items/{id}")
+		p := routepath.MustPath("/items")
+		missing := routepath.MustTemplate("/items/{id}")
 		m := Resources{
 			p: mustNewResource(t, p, nil, "Items", nil, ResourceConfig{
 				Post: &Post{
-					Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+					Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 					MaxContentSize: 1024,
 					Resource:       missing,
 				},
@@ -155,9 +160,9 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects missing Delete.Fallback", func(t *testing.T) {
-		itemsPath := httpath.MustPath("/items")
-		itemPat := httpath.MustPathTemplate("/items/{id}")
-		missingFallback := httpath.MustPathTemplate("/items/{id}/delete")
+		itemsPath := routepath.MustPath("/items")
+		itemPat := routepath.MustTemplate("/items/{id}")
+		missingFallback := routepath.MustTemplate("/items/{id}/delete")
 		m := Resources{
 			itemsPath: mustNewResource(t, itemsPath, nil, "Items", nil, ResourceConfig{}),
 			itemPat: mustNewResource(t, itemPat, idParam, "Item", nil, ResourceConfig{
@@ -175,8 +180,8 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects missing parameterized MetaLink", func(t *testing.T) {
-		itemsPath := httpath.MustPath("/items")
-		missingItem := httpath.MustPathTemplate("/items/{id}")
+		itemsPath := routepath.MustPath("/items")
+		missingItem := routepath.MustTemplate("/items/{id}")
 		m := Resources{
 			itemsPath: mustNewResource(t, itemsPath, nil, "Items", Links{
 				NewMetaLink(weblinking.Item, missingItem, constText("Item")),
@@ -189,8 +194,8 @@ func TestMergeMeta(t *testing.T) {
 	})
 
 	t.Run("rejects missing static MetaLink", func(t *testing.T) {
-		itemsPath := httpath.MustPath("/items")
-		missingDocs := httpath.MustPath("/docs")
+		itemsPath := routepath.MustPath("/items")
+		missingDocs := routepath.MustPath("/docs")
 		m := Resources{
 			itemsPath: mustNewResource(t, itemsPath, nil, "Items", Links{
 				NewMetaLink(weblinking.ServiceDoc, missingDocs, constText("Docs")),
@@ -204,22 +209,22 @@ func TestMergeMeta(t *testing.T) {
 }
 
 func TestMetaSchemas(t *testing.T) {
-	idParam := httpath.MustPathParam("id")
-	params := map[httpath.PathParam]schema.Schema{
+	idParam := routepath.MustParam("id")
+	params := map[routepath.Param]schema.Schema{
 		idParam: schema.New(schema.String),
 	}
 
-	itemsPath := httpath.MustPath("/items")
-	itemPat := httpath.MustPathTemplate("/items/{id}")
+	itemsPath := routepath.MustPath("/items")
+	itemPat := routepath.MustTemplate("/items/{id}")
 
 	getSchema := func(lang language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/items/item"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/items/item"), map[string]schema.Schema{
 			"name":     schema.New(schema.String),
 			"readonly": schema.New(schema.String).AsReadOnly(),
 		})
 	}
 	postSchema := func(lang language.Tag) schema.Root {
-		return schema.NewRoot(httpath.MustPath("/docs/schemas/items/create"), map[string]schema.Schema{
+		return schema.NewRoot(routepath.MustPath("/docs/schemas/items/create"), map[string]schema.Schema{
 			"name": schema.New(schema.String),
 		})
 	}
@@ -231,16 +236,16 @@ func TestMetaSchemas(t *testing.T) {
 		constText("Item desc"),
 		Get{
 			Responses: Responses{
-				{Type: mediatypes.HTML},
-				{Type: mediatypes.JSON, Schema: getSchema},
+				{Type: mediatype.HTML},
+				{Type: mediatype.JSON, Schema: getSchema},
 			},
 		},
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/item"),
+			DocPath:         routepath.MustPath("/docs/item"),
 			ModifiedSuccess: constText("Item modified"),
 			Patch: &Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 1024,
 			},
 		},
@@ -257,11 +262,11 @@ func TestMetaSchemas(t *testing.T) {
 		testGetHTML(),
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/items"),
+			DocPath:         routepath.MustPath("/docs/items"),
 			ModifiedSuccess: constText("Items modified"),
 			Post: &Post{
-				Requests: map[mediatypes.Type]schema.RootFunc{
-					mediatypes.MultipartForm: postSchema,
+				Requests: map[mediatype.Type]schema.RootFunc{
+					mediatype.MultipartForm: postSchema,
 				},
 				MaxContentSize: 1024,
 			},
@@ -292,7 +297,7 @@ func TestMetaSchemas(t *testing.T) {
 }
 
 func TestGetQueryParamsAndExtraResponses(t *testing.T) {
-	itemsPath := httpath.MustPath("/items")
+	itemsPath := routepath.MustPath("/items")
 
 	t.Run("rejects empty query param name", func(t *testing.T) {
 		_, err := NewResource(
@@ -301,11 +306,11 @@ func TestGetQueryParamsAndExtraResponses(t *testing.T) {
 			constText("Items"),
 			constText("Items desc"),
 			Get{
-				Responses:   Responses{{Type: mediatypes.HTML}},
+				Responses:   Responses{{Type: mediatype.HTML}},
 				QueryParams: []QueryParam{{Name: "", Schema: schema.New(schema.String)}},
 			},
 			nil,
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 		)
 		if err == nil {
 			t.Fatal("expected error for empty query param name, got nil")
@@ -319,21 +324,21 @@ func TestGetQueryParamsAndExtraResponses(t *testing.T) {
 			constText("Items"),
 			constText("Items desc"),
 			Get{
-				Responses: Responses{{Type: mediatypes.HTML}},
+				Responses: Responses{{Type: mediatype.HTML}},
 				QueryParams: []QueryParam{
 					{Name: "limit", Schema: schema.New(schema.Integer), Description: constText("Limit")},
 					{Name: "limit", Schema: schema.New(schema.Integer), Description: constText("Limit")},
 				},
 			},
 			nil,
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 		)
 		if err == nil {
 			t.Fatal("expected error for duplicate query param name, got nil")
 		}
 	})
 
-	problemPath := httpath.MustPath("/docs/problems/errors")
+	problemPath := routepath.MustPath("/docs/problems/errors")
 
 	t.Run("rejects invalid Get.Errors entries", func(t *testing.T) {
 		cases := []struct {
@@ -380,11 +385,11 @@ func TestGetQueryParamsAndExtraResponses(t *testing.T) {
 					constText("Items"),
 					constText("Items desc"),
 					Get{
-						Responses: Responses{{Type: mediatypes.HTML}},
+						Responses: Responses{{Type: mediatype.HTML}},
 						Errors:    tc.errors,
 					},
 					nil,
-					ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+					ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 				)
 				if err == nil {
 					t.Fatalf("expected error for %s, got nil", tc.name)
@@ -403,11 +408,11 @@ func TestGetQueryParamsAndExtraResponses(t *testing.T) {
 			constText("Items"),
 			constText("Items desc"),
 			Get{
-				Responses: Responses{{Type: mediatypes.HTML}},
+				Responses: Responses{{Type: mediatype.HTML}},
 				Errors:    in,
 			},
 			nil,
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 		)
 		if err != nil {
 			t.Fatalf("NewResource returned unexpected error: %v", err)
@@ -420,12 +425,12 @@ func TestGetQueryParamsAndExtraResponses(t *testing.T) {
 }
 
 func TestMetaParent(t *testing.T) {
-	rootPath := httpath.MustPath("/")
-	itemsPath := httpath.MustPath("/items")
-	itemPat := httpath.MustPathTemplate("/items/{id}")
-	editPat := httpath.MustPathTemplate("/items/{id}/edit")
-	otherPath := httpath.MustPath("/other")
-	idParam := map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)}
+	rootPath := routepath.MustPath("/")
+	itemsPath := routepath.MustPath("/items")
+	itemPat := routepath.MustTemplate("/items/{id}")
+	editPat := routepath.MustTemplate("/items/{id}/edit")
+	otherPath := routepath.MustPath("/other")
+	idParam := map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)}
 
 	rootRes := mustNewResource(t, rootPath, nil, "Home", Links{
 		NewMetaLink(weblinking.Up, itemsPath, constText("Should be ignored on root")),
@@ -442,7 +447,7 @@ func TestMetaParent(t *testing.T) {
 	}, ResourceConfig{})
 	orphanRes := mustNewResource(t, otherPath, nil, "Other", Links{
 		NewMetaLink(weblinking.Related, itemsPath, constText("Related")),
-		NewMetaLink(weblinking.Up, httpath.MustPath("/missing"), constText("Missing")),
+		NewMetaLink(weblinking.Up, routepath.MustPath("/missing"), constText("Missing")),
 	}, ResourceConfig{})
 
 	m := NewMeta(Config{RootPath: rootPath}, Resources{
@@ -474,19 +479,19 @@ func TestMetaParent(t *testing.T) {
 }
 
 func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	otherPat := httpath.MustPathTemplate("/other/{id}")
-	searchPat := httpath.MustPath("/suggestions")
-	idParams := map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)}
-	otherParams := map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)}
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	otherPat := routepath.MustTemplate("/other/{id}")
+	searchPat := routepath.MustPath("/suggestions")
+	idParams := map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)}
+	otherParams := map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)}
 
-	searchGet := func(accepts ...httpath.Pattern) Get {
+	searchGet := func(accepts ...routepath.Pattern) Get {
 		return Get{
 			Responses: metaResponsesHTML(),
 			QueryParams: []QueryParam{
 				{
 					Name:        "source",
-					Schema:      schema.From(httpath.Path{}),
+					Schema:      schema.From(routepath.Path{}),
 					Description: constText("Filter by source"),
 					Accepts:     accepts,
 				},
@@ -497,10 +502,10 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 	t.Run("valid two-way match succeeds", func(t *testing.T) {
 		itemRes := mustNewResource(t, itemPat, idParams, "Item", Links{
 			NewMetaLink(weblinking.Search, searchPat, constText("Search")).WithSelfAsQuery("source").Conditional(),
-		}, ResourceConfig{DocPath: httpath.MustPath("/docs/item")})
+		}, ResourceConfig{DocPath: routepath.MustPath("/docs/item")})
 
 		searchRes, err := NewResource(searchPat, nil, constText("Search"), constText("Search desc"), searchGet(itemPat), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/search"),
+			DocPath: routepath.MustPath("/docs/search"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(search): %v", err)
@@ -519,10 +524,10 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 					Name:        "source",
 					Schema:      schema.New(schema.String),
 					Description: constText("Filter"),
-					Accepts:     []httpath.Pattern{itemPat},
+					Accepts:     []routepath.Pattern{itemPat},
 				},
 			},
-		}, nil, ResourceConfig{DocPath: httpath.MustPath("/docs/search")})
+		}, nil, ResourceConfig{DocPath: routepath.MustPath("/docs/search")})
 		if err == nil {
 			t.Fatal("expected error for non-uri-reference Accepts, got nil")
 		}
@@ -530,7 +535,7 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 
 	t.Run("rejects unknown QueryParam.Accepts target", func(t *testing.T) {
 		searchRes, err := NewResource(searchPat, nil, constText("Search"), constText("Search desc"), searchGet(itemPat), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/search"),
+			DocPath: routepath.MustPath("/docs/search"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(search): %v", err)
@@ -543,9 +548,9 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 	t.Run("rejects unknown selfQueryParam on target", func(t *testing.T) {
 		itemRes := mustNewResource(t, itemPat, idParams, "Item", Links{
 			NewMetaLink(weblinking.Search, searchPat, constText("Search")).WithSelfAsQuery("missing"),
-		}, ResourceConfig{DocPath: httpath.MustPath("/docs/item")})
+		}, ResourceConfig{DocPath: routepath.MustPath("/docs/item")})
 		searchRes, err := NewResource(searchPat, nil, constText("Search"), constText("Search desc"), searchGet(itemPat), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/search"),
+			DocPath: routepath.MustPath("/docs/search"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(search): %v", err)
@@ -556,12 +561,12 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 	})
 
 	t.Run("rejects selfQueryParam when source pattern not in target Accepts", func(t *testing.T) {
-		itemRes := mustNewResource(t, itemPat, idParams, "Item", nil, ResourceConfig{DocPath: httpath.MustPath("/docs/item")})
+		itemRes := mustNewResource(t, itemPat, idParams, "Item", nil, ResourceConfig{DocPath: routepath.MustPath("/docs/item")})
 		otherRes := mustNewResource(t, otherPat, otherParams, "Other", Links{
 			NewMetaLink(weblinking.Search, searchPat, constText("Search")).WithSelfAsQuery("source"),
-		}, ResourceConfig{DocPath: httpath.MustPath("/docs/other")})
+		}, ResourceConfig{DocPath: routepath.MustPath("/docs/other")})
 		searchRes, err := NewResource(searchPat, nil, constText("Search"), constText("Search desc"), searchGet(itemPat), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/search"),
+			DocPath: routepath.MustPath("/docs/search"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(search): %v", err)
@@ -573,11 +578,11 @@ func TestMergeMeta_QueryParamAcceptsAndSelfQueryLinks(t *testing.T) {
 }
 
 func metaResponsesHTML() Responses {
-	return Responses{{Type: mediatypes.HTML}}
+	return Responses{{Type: mediatype.HTML}}
 }
 
 func TestNewResource_IntegerQueryParamDefaultValidation(t *testing.T) {
-	itemsPath := httpath.MustPath("/items")
+	itemsPath := routepath.MustPath("/items")
 
 	cases := []struct {
 		name    string
@@ -625,7 +630,7 @@ func TestNewResource_IntegerQueryParamDefaultValidation(t *testing.T) {
 					},
 				},
 				nil,
-				ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+				ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 			)
 			if tc.wantErr && err == nil {
 				t.Fatalf("expected error for %s, got nil", tc.name)
@@ -638,15 +643,15 @@ func TestNewResource_IntegerQueryParamDefaultValidation(t *testing.T) {
 }
 
 func TestNewResource_RejectsZeroMediaType(t *testing.T) {
-	itemsPath := httpath.MustPath("/items")
+	itemsPath := routepath.MustPath("/items")
 	_, err := NewResource(
 		itemsPath,
 		nil,
 		constText("Items"),
 		constText("Items desc"),
-		Get{Responses: Responses{{Type: mediatypes.Type{}}}},
+		Get{Responses: Responses{{Type: mediatype.Type{}}}},
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/items")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/items")},
 	)
 	if err == nil {
 		t.Fatal("NewResource expected error for zero media type, got nil")
@@ -654,11 +659,11 @@ func TestNewResource_RejectsZeroMediaType(t *testing.T) {
 }
 
 func TestNewResource_DoesNotMutatePostConfig(t *testing.T) {
-	itemsPath := httpath.MustPath("/items")
+	itemsPath := routepath.MustPath("/items")
 	postCfg := &Post{
-		Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+		Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 		MaxContentSize: 256,
-		Preferences:    Preferences{ReturnMinimal},
+		Preferences:    prefer.Preferences{prefer.ReturnMinimal},
 	}
 
 	res, err := NewResource(
@@ -669,7 +674,7 @@ func TestNewResource_DoesNotMutatePostConfig(t *testing.T) {
 		testGetHTML(),
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/items"),
+			DocPath:         routepath.MustPath("/docs/items"),
 			ModifiedSuccess: constText("OK"),
 			Post:            postCfg,
 		},
@@ -684,16 +689,16 @@ func TestNewResource_DoesNotMutatePostConfig(t *testing.T) {
 		t.Errorf("res.Post.SuccessStatus = %d, want %d", res.Post.SuccessStatus, http.StatusOK)
 	}
 
-	postCfg.Preferences[0] = ReturnRepresentation
-	if res.Post.Preferences[0] != ReturnMinimal {
-		t.Errorf("res.Post.Preferences aliased caller slice: got %q, want %q", res.Post.Preferences[0], ReturnMinimal)
+	postCfg.Preferences[0] = prefer.ReturnRepresentation
+	if res.Post.Preferences[0] != prefer.ReturnMinimal {
+		t.Errorf("res.Post.Preferences aliased caller slice: got %q, want %q", res.Post.Preferences[0], prefer.ReturnMinimal)
 	}
 }
 
 func TestNewResource_ExternalPathLinkValidation(t *testing.T) {
-	rootPat := httpath.MustPath("/")
-	docsPat := httpath.MustPath("/docs")
-	docCfg := ResourceConfig{DocPath: httpath.MustPath("/docs/home")}
+	rootPat := routepath.MustPath("/")
+	docsPat := routepath.MustPath("/docs")
+	docCfg := ResourceConfig{DocPath: routepath.MustPath("/docs/home")}
 
 	cases := []struct {
 		name string
@@ -701,7 +706,7 @@ func TestNewResource_ExternalPathLinkValidation(t *testing.T) {
 	}{
 		{
 			name: "zero path",
-			link: NewPathLink(weblinking.ServiceDoc, httpath.Path{}, constText("Docs"), constText("Docs desc")),
+			link: NewPathLink(weblinking.ServiceDoc, routepath.Path{}, constText("Docs"), constText("Docs desc")),
 		},
 		{
 			name: "nil title",

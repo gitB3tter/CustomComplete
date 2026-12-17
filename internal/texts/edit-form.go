@@ -2,16 +2,20 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
 	"net/http"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -19,7 +23,7 @@ import (
 var (
 	//go:embed edit-form.html
 	tmplEditForm        string
-	EditFormPathPattern httpath.PathTemplate = ItemPathPattern.Join("edit")
+	EditFormPathPattern routepath.Template = ItemPathPattern.MustJoin("edit")
 )
 
 type EditFormData struct {
@@ -28,11 +32,11 @@ type EditFormData struct {
 	FileSizeFmt       string
 	WordCount         int64
 	WordCountFmt      string
-	ETagStrong        conditional.ETagStrong
+	ETagStrong        conditional.StrongETag
 	PreconditionError bool
 }
 
-func newEditFormData(userData FormUserData, doc catalog.Document, etagStrong conditional.ETagStrong, langTag language.Tag, preconditionError bool) EditFormData {
+func newEditFormData(userData FormUserData, doc catalog.Document, etagStrong conditional.StrongETag, langTag language.Tag, preconditionError bool) EditFormData {
 	return EditFormData{
 		formData:          newFormData(userData, langTag),
 		FileName:          doc.Filename,
@@ -75,7 +79,7 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
 	var output []byte
 	var err error
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		output, err = h.bufferEditForm(
 			langTag,
 			docID,
@@ -98,9 +102,9 @@ func (h *handler) editForm(w http.ResponseWriter, r *http.Request) {
 
 	transport.SetHeaders(w.Header(), metaEditForm.GetHeaders(responseType))
 	w.Header().Set("Link", links.String())
-	etagWeak := conditional.GetEtagWeak(output)
-	w.Header().Set("ETag", conditional.ETag(etagWeak))
-	if conditional.ETagMatchWeak(r.Header.Values("If-None-Match"), etagWeak) {
+	etagWeak := conditional.WeakETagFromBytes(output)
+	w.Header().Set("ETag", etagWeak.String())
+	if conditional.IfNoneMatch(r.Header.Values("If-None-Match"), etagWeak) {
 		transport.WriteNoBody(w, http.StatusNotModified)
 		return
 	}
@@ -117,7 +121,7 @@ func (h *handler) editFormOptions(w http.ResponseWriter, r *http.Request) {
 	metaEditForm := h.meta.Must(EditFormPathPattern, langTag, itemParams(docID))
 
 	transport.SetHeaders(w.Header(), metaEditForm.OptionsHeaders())
-	w.Header().Set("Link", metaEditForm.Links(mediatypes.Type{}, itemExpand(doc)).String())
+	w.Header().Set("Link", metaEditForm.Links(mediatype.Type{}, itemExpand(doc)).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
@@ -144,7 +148,7 @@ func (h *handler) bufferEditForm(langTag language.Tag, docID catalog.DocumentID,
 			Errors:          errsUI,
 			ErrorSummary:    true,
 			Back:            itemEscape,
-			Links:           metaEditForm.Links(mediatypes.HTML, itemExpand(doc)),
+			Links:           metaEditForm.Links(mediatype.HTML, itemExpand(doc)),
 		},
 		ID:           docID,
 		EditFormData: newEditFormData(userData, doc, itemETagStrong(doc), langTag, preconditionError),

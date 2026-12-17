@@ -1,9 +1,10 @@
 package ui
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"html/template"
+
+	"github.com/gitB3tter/httpkit/routepath"
 
 	"golang.org/x/text/language"
 )
@@ -15,11 +16,11 @@ var (
 type redirectPageData struct {
 	Base          BaseDataHTML
 	Message       string
-	Location      httpath.Path
+	Location      routepath.Path
 	LocationLabel string
 }
 
-func SeeOtherHTML(lang language.Tag, message string, location httpath.Path) ([]byte, error) {
+func SeeOtherHTML(lang language.Tag, message string, location routepath.Path) ([]byte, error) {
 	T := i18n.Func(lang)
 	return BufferHTML(templateRedirect[lang], redirectPageData{
 		Base: BaseDataHTML{

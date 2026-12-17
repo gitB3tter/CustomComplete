@@ -104,7 +104,7 @@ const (
 	//406
 	HTTPErrorNotAcceptable            Key = "HTTPErrorNotAcceptable"
 	HTTPErrorNotAcceptableDescription Key = "HTTPErrorNotAcceptableDescription"
-	//requires supported mediatypes.Types
+	//requires supported mediatype.Types
 	HTTPErrorNotAcceptableAvailable Key = "HTTPErrorNotAcceptableAvailable"
 	//412
 	HTTPErrorPreconditionFailedDescription Key = "HTTPErrorPreconditionFailedDescription"
@@ -115,7 +115,7 @@ const (
 	//415
 	HTTPErrorUnsupportedMediaType                Key = "HTTPErrorUnsupportedMediaType"
 	HTTPErrorUnsupportedMediaTypeMetaDescription Key = "HTTPErrorUnsupportedMediaTypeMetaDescription"
-	//requires provided mediatypes.Type, supported mediatypes.Types
+	//requires provided mediatype.Type, supported mediatype.Types
 	HTTPErrorUnsupportedMediaTypeDescription Key = "HTTPErrorUnsupportedMediaTypeDescription"
 	//428
 	HTTPErrorPreconditionRequiredDescription Key = "HTTPErrorPreconditionRequiredDescription"

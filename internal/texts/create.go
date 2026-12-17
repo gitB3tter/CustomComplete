@@ -2,26 +2,31 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
-	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-var CreateSchemaPath httpath.Path = schemaPath.Join("create")
+var CreateSchemaPath routepath.Path = schemaPath.MustJoin("create")
 
 func createSchema(langTag language.Tag) schema.Root {
 	T := i18n.Func(langTag)
@@ -144,31 +149,31 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prefs := col.PostPreferences(r.Header)
-	if prefs.Has(meta.ReturnMinimal) {
-		if mediatypes.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatypes.HTML) {
+	if prefs.Has(prefer.ReturnMinimal) {
+		if mediatype.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatype.HTML) {
 			setFlash(w, itemPath, flashCreated)
 		}
-		transport.SetHeaders(w.Header(), col.PostHeaders(mediatypes.Type{}, itemPath, meta.ReturnMinimal))
-		w.Header().Set("Link", itemLinksWithSearch(item, mediatypes.Type{}, langTag, doc).String())
+		transport.SetHeaders(w.Header(), col.PostHeaders(mediatype.Type{}, itemPath, prefer.ReturnMinimal))
+		w.Header().Set("Link", itemLinksWithSearch(item, mediatype.Type{}, langTag, doc).String())
 		transport.WriteNoBody(w, col.PostSuccessStatus())
 		return
 	}
 
 	responseType := transport.NegotiateOrFallback(r, item.ResponseTypes())
-	var applied meta.Preferences
-	if prefs.Has(meta.ReturnRepresentation) {
-		applied = append(applied, meta.ReturnRepresentation)
+	var applied prefer.Preferences
+	if prefs.Has(prefer.ReturnRepresentation) {
+		applied = append(applied, prefer.ReturnRepresentation)
 	}
 
 	var output []byte
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		if output, err = h.bufferItemHTML(langTag, docID, doc, nil, ui.Banner{}); err == nil {
-			w.Header().Set("ETag", conditional.ETag(conditional.GetEtagWeak(output)))
+			w.Header().Set("ETag", conditional.WeakETagFromBytes(output).String())
 		}
-	case mediatypes.JSON:
+	case mediatype.JSON:
 		if output, err = json.Marshal(newItemData(doc)); err == nil {
-			w.Header().Set("ETag", conditional.ETag(itemETagStrong(doc)))
+			w.Header().Set("ETag", itemETagStrong(doc).String())
 		}
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))

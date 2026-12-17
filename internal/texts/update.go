@@ -2,27 +2,33 @@ package texts
 
 import (
 	"customcomplete/internal/catalog"
-	"customcomplete/internal/conditional"
 	"customcomplete/internal/constraints"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/conditional"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-var UpdateSchemaPath httpath.Path = schemaPath.Join("update")
+var UpdateSchemaPath routepath.Path = schemaPath.MustJoin("update")
 
 func updateSchema(langTag language.Tag) schema.Root {
 	T := i18n.Func(langTag)
@@ -58,7 +64,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 
-	docID, err := catalog.ParseDocumentID(r.PathValue(string(textID)))
+	docID, err := catalog.ParseDocumentID(r.PathValue(textID.String()))
 	if err != nil {
 		respondNotFound()
 		return
@@ -81,7 +87,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	etagStrong := itemETagStrong(doc)
-	if errPrecondition := conditional.ErrPrecondition(etagStrong, ifMatchValues(r)); errPrecondition != nil {
+	if errPrecondition := conditional.IfMatch(ifMatchValues(r), etagStrong); errPrecondition != nil {
 		status := preconditionStatus(errPrecondition)
 		detail := updatePreconditionDetail(langTag, errPrecondition)
 		transport.WriteError(
@@ -197,20 +203,20 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prefs := item.PostPreferences(r.Header)
-	if prefs.Has(meta.ReturnMinimal) {
-		if mediatypes.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatypes.HTML) {
+	if prefs.Has(prefer.ReturnMinimal) {
+		if mediatype.ParseAccept(r.Header.Values("Accept")).ExplicitlyAccepts(mediatype.HTML) {
 			setFlash(w, itemPath, flashUpdated)
 		}
-		h.writeItemMinimal(w, r, item, item.PostHeaders(mediatypes.Type{}, httpath.Path{}, meta.ReturnMinimal), newDoc, http.StatusNoContent)
+		h.writeItemMinimal(w, r, item, item.PostHeaders(mediatype.Type{}, routepath.Path{}, prefer.ReturnMinimal), newDoc, http.StatusNoContent)
 		return
 	}
 
 	responseType := transport.NegotiateOrFallback(r, item.ResponseTypes())
-	var applied meta.Preferences
-	if prefs.Has(meta.ReturnRepresentation) {
-		applied = append(applied, meta.ReturnRepresentation)
+	var applied prefer.Preferences
+	if prefs.Has(prefer.ReturnRepresentation) {
+		applied = append(applied, prefer.ReturnRepresentation)
 	}
-	h.writeItemRepresentation(w, r, item, item.PostHeaders(responseType, httpath.Path{}, applied...), docID, newDoc, responseType, item.PostSuccessStatus())
+	h.writeItemRepresentation(w, r, item, item.PostHeaders(responseType, routepath.Path{}, applied...), docID, newDoc, responseType, item.PostSuccessStatus())
 }
 
 func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +232,7 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 
 	etagStrong := itemETagStrong(doc)
 
-	if errPrecondition := conditional.ErrPrecondition(etagStrong, r.Header.Values("If-Match")); errPrecondition != nil {
+	if errPrecondition := conditional.IfMatch(r.Header.Values("If-Match"), etagStrong); errPrecondition != nil {
 		status := preconditionStatus(errPrecondition)
 		detail := updatePreconditionDetail(langTag, errPrecondition)
 		transport.WriteError(
@@ -257,12 +263,12 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prefs := item.PatchPreferences(r.Header)
-	var applied meta.Preferences
-	handleLenient := prefs.Has(meta.HandlingLenient)
+	var applied prefer.Preferences
+	handleLenient := prefs.Has(prefer.HandlingLenient)
 	if handleLenient {
-		applied = append(applied, meta.HandlingLenient)
-	} else if prefs.Has(meta.HandlingStrict) {
-		applied = append(applied, meta.HandlingStrict)
+		applied = append(applied, prefer.HandlingLenient)
+	} else if prefs.Has(prefer.HandlingStrict) {
+		applied = append(applied, prefer.HandlingStrict)
 	}
 
 	writeRaw, errsField, err := parseMergePatchFields(mergePatch, doc, handleLenient, langTag)
@@ -331,15 +337,15 @@ func (h *handler) patch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if prefs.Has(meta.ReturnMinimal) {
-		applied = append(applied, meta.ReturnMinimal)
-		h.writeItemMinimal(w, r, item, item.PatchHeaders(mediatypes.Type{}, applied...), newDoc, http.StatusNoContent)
+	if prefs.Has(prefer.ReturnMinimal) {
+		applied = append(applied, prefer.ReturnMinimal)
+		h.writeItemMinimal(w, r, item, item.PatchHeaders(mediatype.Type{}, applied...), newDoc, http.StatusNoContent)
 		return
 	}
 
 	responseType := transport.NegotiateOrFallback(r, item.ResponseTypes())
-	if prefs.Has(meta.ReturnRepresentation) {
-		applied = append(applied, meta.ReturnRepresentation)
+	if prefs.Has(prefer.ReturnRepresentation) {
+		applied = append(applied, prefer.ReturnRepresentation)
 	}
 	h.writeItemRepresentation(w, r, item, item.PatchHeaders(responseType, applied...), docID, newDoc, responseType, http.StatusOK)
 }
@@ -418,9 +424,9 @@ func (h *handler) replaceFile(w http.ResponseWriter, r *http.Request) {
 	file := h.meta.Must(FilePathPattern, langTag, itemParams(docID))
 	itemEscape := file.Escape().WithTitle(string(doc.Name))
 
-	etagFile := conditional.GetEtagStrongLiteral(string(doc.Hash))
+	etagFile := conditional.StrongETagLiteral(string(doc.Hash))
 
-	if errPrecondition := conditional.ErrPrecondition(etagFile, r.Header.Values("If-Match")); errPrecondition != nil {
+	if errPrecondition := conditional.IfMatch(r.Header.Values("If-Match"), etagFile); errPrecondition != nil {
 		status := preconditionStatus(errPrecondition)
 		detail := updatePreconditionDetail(langTag, errPrecondition)
 		transport.WriteError(
@@ -473,10 +479,10 @@ func (h *handler) replaceFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newETagFile := conditional.GetEtagStrongLiteral(string(newDoc.Hash))
+	newETagFile := conditional.StrongETagLiteral(string(newDoc.Hash))
 	transport.SetHeaders(w.Header(), file.PutHeaders())
-	w.Header().Set("ETag", conditional.ETag(newETagFile))
-	w.Header().Set("Link", file.Links(mediatypes.Type{}, itemExpand(newDoc)).String())
+	w.Header().Set("ETag", newETagFile.String())
+	w.Header().Set("Link", file.Links(mediatype.Type{}, itemExpand(newDoc)).String())
 	transport.WriteNoBody(w, http.StatusNoContent)
 }
 
@@ -491,7 +497,7 @@ func (h *handler) writeItemMinimal(
 	ctx := r.Context()
 	langTag := i18n.LangTagFromContext(ctx)
 	transport.SetHeaders(w.Header(), headers)
-	w.Header().Set("Link", itemLinksWithSearch(item, mediatypes.Type{}, langTag, doc).String())
+	w.Header().Set("Link", itemLinksWithSearch(item, mediatype.Type{}, langTag, doc).String())
 	transport.WriteNoBody(w, status)
 }
 
@@ -502,7 +508,7 @@ func (h *handler) writeItemRepresentation(
 	headers http.Header,
 	docID catalog.DocumentID,
 	doc catalog.Document,
-	responseType mediatypes.Type,
+	responseType mediatype.Type,
 	status int,
 ) {
 	ctx := r.Context()
@@ -512,14 +518,14 @@ func (h *handler) writeItemRepresentation(
 	var etag string
 	var err error
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		output, err = h.bufferItemHTML(langTag, docID, doc, nil, ui.Banner{})
 		if err == nil {
-			etag = conditional.ETag(conditional.GetEtagWeak(output))
+			etag = conditional.WeakETagFromBytes(output).String()
 		}
-	case mediatypes.JSON:
+	case mediatype.JSON:
 		output, err = json.Marshal(newItemData(doc))
-		etag = conditional.ETag(itemETagStrong(doc))
+		etag = itemETagStrong(doc).String()
 	default:
 		panic(transport.ErrUnhandledMediaType(responseType))
 	}

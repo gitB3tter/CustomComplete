@@ -1,36 +1,39 @@
 package docs
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
 
 var (
-	LinkRelsPath      httpath.Path = routes.DocsPath.Join("rels")
-	LinkRelDeleteForm httpath.Path = LinkRelsPath.Join("delete-form")
+	LinkRelsPath      routepath.Path = routes.DocsLinkRelsPath
+	LinkRelDeleteForm routepath.Path = routes.DocsLinkRelDeleteForm
 )
 
 var (
 	//go:embed linkrels/delete-form.tmpl.html
 	linkRelsDeleteFormHTML string
-	linkRelsTemplatesHTML  = map[httpath.Path][]string{
+	linkRelsTemplatesHTML  = map[routepath.Path][]string{
 		LinkRelDeleteForm: {linkRelsDeleteFormHTML},
 		LinkRelsPath:      {collectionHTML},
 	}
 )
 
 func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) {
-	escapes := make(map[httpath.Path]map[language.Tag]weblinking.Link)
-	links := make(map[httpath.Path]map[language.Tag]weblinking.Links)
-	data := make(map[httpath.Path]map[language.Tag]any)
+	escapes := make(map[routepath.Path]map[language.Tag]weblinking.Link)
+	links := make(map[routepath.Path]map[language.Tag]weblinking.Links)
+	data := make(map[routepath.Path]map[language.Tag]any)
 	for path := range linkRelsTemplatesHTML {
 		escapes[path] = make(map[language.Tag]weblinking.Link)
 		links[path] = make(map[language.Tag]weblinking.Links)
@@ -85,18 +88,18 @@ func (h *docsHandler) initLinkRels(baseTemplates *ui.BaseTemplates) (err error) 
 		}
 	}
 
-	if contentLinkRels, err := baseTemplates.Prebake(mediatypes.HTML, linkRelsTemplatesHTML[LinkRelsPath], data[LinkRelsPath]); err != nil {
+	if contentLinkRels, err := baseTemplates.Prebake(mediatype.HTML, linkRelsTemplatesHTML[LinkRelsPath], data[LinkRelsPath]); err != nil {
 		return err
 	} else {
 		h.cache[LinkRelsPath] = transport.NewCachePath(LinkRelsPath, escapes[LinkRelsPath], links[LinkRelsPath]).
-			With(mediatypes.HTML, contentLinkRels)
+			With(mediatype.HTML, contentLinkRels)
 	}
 
-	if contentLinkRelDeleteForm, err := baseTemplates.Prebake(mediatypes.HTML, linkRelsTemplatesHTML[LinkRelDeleteForm], data[LinkRelDeleteForm]); err != nil {
+	if contentLinkRelDeleteForm, err := baseTemplates.Prebake(mediatype.HTML, linkRelsTemplatesHTML[LinkRelDeleteForm], data[LinkRelDeleteForm]); err != nil {
 		return err
 	} else {
 		h.cache[LinkRelDeleteForm] = transport.NewCachePath(LinkRelDeleteForm, escapes[LinkRelDeleteForm], links[LinkRelDeleteForm]).
-			With(mediatypes.HTML, contentLinkRelDeleteForm)
+			With(mediatype.HTML, contentLinkRelDeleteForm)
 	}
 
 	return

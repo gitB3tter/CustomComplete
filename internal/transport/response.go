@@ -3,13 +3,10 @@ package transport
 import (
 	"context"
 	"customcomplete/internal/cache"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -18,11 +15,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
-func adjustServerOrder(supported mediatypes.Types, sent mediatypes.Type) (reordered mediatypes.Types) {
-	lowPrio := mediatypes.Types{}
+func adjustServerOrder(supported mediatype.Types, sent mediatype.Type) (reordered mediatype.Types) {
+	lowPrio := mediatype.Types{}
 	for _, support := range supported {
 		if sent.SharesSyntax(support) {
 			reordered = append(reordered, support)
@@ -34,23 +37,23 @@ func adjustServerOrder(supported mediatypes.Types, sent mediatypes.Type) (reorde
 }
 
 // possible content types of error responses, in server preference order
-var ErrorTypes = mediatypes.Types{
-	mediatypes.HTML,
-	mediatypes.ProblemJSON,
-	mediatypes.JSON,
-	mediatypes.TextPlain,
+var ErrorTypes = mediatype.Types{
+	mediatype.HTML,
+	mediatype.ProblemJSON,
+	mediatype.JSON,
+	mediatype.TextPlain,
 }
 
-func ResolveErrorContentType(r *http.Request) mediatypes.Type {
+func ResolveErrorContentType(r *http.Request) mediatype.Type {
 
-	errorMediaTypes := append(mediatypes.Types{}, ErrorTypes...)
+	errorMediaTypes := append(mediatype.Types{}, ErrorTypes...)
 
-	requestType, errRequestType := mediatypes.ParseMediaType(r.Header.Get("Content-Type"))
+	requestType, errRequestType := mediatype.Parse(r.Header.Get("Content-Type"))
 	hasRequestType := errRequestType == nil
 	if hasRequestType {
 		errorMediaTypes = adjustServerOrder(errorMediaTypes, requestType)
 	}
-	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
+	requested := mediatype.ParseAccept(r.Header.Values("Accept"))
 
 	match, ok := errorMediaTypes.Negotiate(requested)
 	if ok {
@@ -61,28 +64,28 @@ func ResolveErrorContentType(r *http.Request) mediatypes.Type {
 		return errorMediaTypes[0]
 	}
 
-	return mediatypes.TextPlain
+	return mediatype.TextPlain
 }
 
-func negotiate(r *http.Request, supported mediatypes.Types) (mediatypes.Type, bool) {
-	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
-	if requestType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type")); err == nil {
+func negotiate(r *http.Request, supported mediatype.Types) (mediatype.Type, bool) {
+	requested := mediatype.ParseAccept(r.Header.Values("Accept"))
+	if requestType, err := mediatype.Parse(r.Header.Get("Content-Type")); err == nil {
 		supported = adjustServerOrder(supported, requestType)
 	}
 	return supported.Negotiate(requested)
 }
 
-func NegotiateOr406(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatypes.Types) (mediatypes.Type, bool) {
+func NegotiateOr406(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatype.Types) (mediatype.Type, bool) {
 	AddVaryOnce(w.Header(), "Accept")
 	match, ok := negotiate(r, supported)
 	if !ok {
 		NotAcceptable(w, r, escape, supported)
-		return mediatypes.Type{}, false
+		return mediatype.Type{}, false
 	}
 	return match, true
 }
 
-func NegotiateMeta(w http.ResponseWriter, r *http.Request, m meta.Meta, pattern httpath.Pattern) (language.Tag, mediatypes.Type, weblinking.Link, bool) {
+func NegotiateMeta(w http.ResponseWriter, r *http.Request, m meta.Meta, pattern routepath.Pattern) (language.Tag, mediatype.Type, weblinking.Link, bool) {
 	langTag := i18n.LangTagFromContext(r.Context())
 	escape := m.Escape(pattern, langTag)
 	res := m.MustResource(pattern)
@@ -90,12 +93,12 @@ func NegotiateMeta(w http.ResponseWriter, r *http.Request, m meta.Meta, pattern 
 	return langTag, responseType, escape, ok
 }
 
-func NegotiateOrFallback(r *http.Request, supported mediatypes.Types) mediatypes.Type {
+func NegotiateOrFallback(r *http.Request, supported mediatype.Types) mediatype.Type {
 	if len(supported) == 0 {
 		panic("transport.NegotiateOrFallback: supported media types empty")
 	}
-	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
-	if requestType, err := mediatypes.ParseMediaType(r.Header.Get("Content-Type")); err == nil {
+	requested := mediatype.ParseAccept(r.Header.Values("Accept"))
+	if requestType, err := mediatype.Parse(r.Header.Get("Content-Type")); err == nil {
 		supported = adjustServerOrder(supported, requestType)
 	}
 	if negotiated, ok := supported.Negotiate(requested); ok {
@@ -104,12 +107,12 @@ func NegotiateOrFallback(r *http.Request, supported mediatypes.Types) mediatypes
 	return supported[0]
 }
 
-func RequireAccepts(mediaType mediatypes.Type, w http.ResponseWriter, r *http.Request, escape weblinking.Link) bool {
-	_, ok := NegotiateOr406(w, r, escape, mediatypes.Types{mediaType})
+func RequireAccepts(mediaType mediatype.Type, w http.ResponseWriter, r *http.Request, escape weblinking.Link) bool {
+	_, ok := NegotiateOr406(w, r, escape, mediatype.Types{mediaType})
 	return ok
 }
 
-func ErrUnhandledMediaType(mt mediatypes.Type) error {
+func ErrUnhandledMediaType(mt mediatype.Type) error {
 	return fmt.Errorf("unhandled negotiated media type: %s", mt)
 }
 
@@ -154,14 +157,14 @@ func IsFullDocumentNavigation(r *http.Request) bool {
 	}
 
 	// client explicitly (not just via wildcard) accepts problem json
-	requested := mediatypes.ParseAccept(r.Header.Values("Accept"))
-	if requested.ExplicitlyAccepts(mediatypes.ProblemJSON) {
+	requested := mediatype.ParseAccept(r.Header.Values("Accept"))
+	if requested.ExplicitlyAccepts(mediatype.ProblemJSON) {
 		return false
 	}
 
 	// client doesnt prioritize html
-	match, ok := mediatypes.Types{mediatypes.JSON, mediatypes.TextPlain, mediatypes.HTML}.Negotiate(requested)
-	if !ok || match != mediatypes.HTML {
+	match, ok := mediatype.Types{mediatype.JSON, mediatype.TextPlain, mediatype.HTML}.Negotiate(requested)
+	if !ok || match != mediatype.HTML {
 		return false
 	}
 
@@ -177,7 +180,7 @@ func SetErrorHeaders(header http.Header) {
 }
 
 // requires negotiated type to be html
-func SeeOther(w http.ResponseWriter, r *http.Request, location httpath.Path, message string) {
+func SeeOther(w http.ResponseWriter, r *http.Request, location routepath.Path, message string) {
 
 	ctx := r.Context()
 	langtag := i18n.LangTagFromContext(ctx)
@@ -194,7 +197,7 @@ func SeeOther(w http.ResponseWriter, r *http.Request, location httpath.Path, mes
 		return
 	}
 
-	Write(ctx, w, body, mediatypes.HTML, http.StatusSeeOther)
+	Write(ctx, w, body, mediatype.HTML, http.StatusSeeOther)
 }
 
 func BadRequest(w http.ResponseWriter, r *http.Request, detail string, escape weblinking.Link) {
@@ -231,7 +234,7 @@ func NotFound(w http.ResponseWriter, r *http.Request, escape weblinking.Link) {
 		})
 }
 
-func NotAcceptable(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatypes.Types) {
+func NotAcceptable(w http.ResponseWriter, r *http.Request, escape weblinking.Link, supported mediatype.Types) {
 	T := i18n.TranslateFuncFromContext(r.Context())
 	WriteError(w, r,
 		http.StatusNotAcceptable,
@@ -254,7 +257,7 @@ func ContentTooLarge(w http.ResponseWriter, r *http.Request, limiFmt string, esc
 		})
 }
 
-func UnsupportedMediatype(w http.ResponseWriter, r *http.Request, escape weblinking.Link, sent mediatypes.Type, supported mediatypes.Types) {
+func UnsupportedMediatype(w http.ResponseWriter, r *http.Request, escape weblinking.Link, sent mediatype.Type, supported mediatype.Types) {
 	switch r.Method {
 	case http.MethodPost:
 		w.Header().Set("Accept-Post", supported.String())
@@ -306,12 +309,12 @@ func WriteError(
 		err  error
 	)
 	switch responseType {
-	case mediatypes.HTML:
+	case mediatype.HTML:
 		body, err = htmlFn(langTag)
-	case mediatypes.ProblemJSON, mediatypes.JSON:
+	case mediatype.ProblemJSON, mediatype.JSON:
 		body, err = json.Marshal(problem)
 	default:
-		responseType = mediatypes.TextPlain
+		responseType = mediatype.TextPlain
 		body = []byte(problem.PlainText(status, langTag))
 	}
 	if err != nil {
@@ -328,7 +331,7 @@ func WriteError(
 			outLinks = append(outLinks, l)
 		}
 	}
-	if responseType == mediatypes.ProblemJSON || responseType == mediatypes.JSON {
+	if responseType == mediatype.ProblemJSON || responseType == mediatype.JSON {
 		outLinks = append(outLinks, problem.DescribedBy(langTag))
 	}
 
@@ -343,7 +346,7 @@ func WriteError(
 	Write(ctx, w, body, responseType, status)
 }
 
-func Write(ctx context.Context, w http.ResponseWriter, output []byte, responseType mediatypes.Type, status int) {
+func Write(ctx context.Context, w http.ResponseWriter, output []byte, responseType mediatype.Type, status int) {
 	w.Header().Set("Content-Type", responseType.String())
 	w.Header().Set("Content-Length", strconv.Itoa(len(output)))
 	w.WriteHeader(status)

@@ -4,7 +4,6 @@ import (
 	"customcomplete/internal/docs"
 	"customcomplete/internal/home"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/suggestions"
@@ -18,6 +17,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 )
 
 func TestSpecsOpenAPIInvariants(t *testing.T) {
@@ -57,7 +60,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 	for _, langTag := range i18n.SupportedLanguages {
 		t.Run(langTag.String(), func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, routes.DocsSpecsPath.String(), nil)
-			req.Header.Set("Accept", mediatypes.OpenAPIJSON.String())
+			req.Header.Set("Accept", mediatype.OpenAPIJSON.String())
 			req.Header.Set("Accept-Language", langTag.String())
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
@@ -65,8 +68,8 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("GET %s status = %d, want %d: %s", routes.DocsSpecsPath, rec.Code, http.StatusOK, rec.Body.String())
 			}
-			if got := rec.Header().Get("Content-Type"); got != mediatypes.OpenAPIJSON.String() {
-				t.Errorf("Content-Type = %q, want %q", got, mediatypes.OpenAPIJSON.String())
+			if got := rec.Header().Get("Content-Type"); got != mediatype.OpenAPIJSON.String() {
+				t.Errorf("Content-Type = %q, want %q", got, mediatype.OpenAPIJSON.String())
 			}
 			if got := rec.Header().Get("Content-Language"); got != langTag.String() {
 				t.Errorf("Content-Language = %q, want %q", got, langTag.String())
@@ -77,7 +80,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			}
 
 			req304 := httptest.NewRequest(http.MethodGet, routes.DocsSpecsPath.String(), nil)
-			req304.Header.Set("Accept", mediatypes.OpenAPIJSON.String())
+			req304.Header.Set("Accept", mediatype.OpenAPIJSON.String())
 			req304.Header.Set("Accept-Language", langTag.String())
 			req304.Header.Set("If-None-Match", etag)
 			rec304 := httptest.NewRecorder()
@@ -144,7 +147,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			}
 
 			compParams, _ := components["parameters"].(map[string]any)
-			for _, wantParam := range []string{string(routes.TextIDParam), "If-None-Match", "If-Match"} {
+			for _, wantParam := range []string{routes.TextIDParam.String(), "If-None-Match", "If-Match"} {
 				if _, ok := compParams[wantParam]; !ok {
 					t.Errorf("components.parameters missing %q", wantParam)
 				}
@@ -383,11 +386,11 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if colRB["required"] != true {
 				t.Errorf("POST /texts requestBody.required = %v, want true", colRB["required"])
 			}
-			colMP, _ := colRB["content"].(map[string]any)[mediatypes.MultipartForm.String()].(map[string]any)
+			colMP, _ := colRB["content"].(map[string]any)[mediatype.MultipartForm.String()].(map[string]any)
 			if colMP["schema"].(map[string]any)["$ref"] != "#/components/schemas/TextsCreate" {
 				t.Errorf("POST /texts multipart schema = %#v", colMP["schema"])
 			}
-			if encFile, _ := colMP["encoding"].(map[string]any)["file"].(map[string]any); encFile["contentType"] != mediatypes.TextPlain.String() {
+			if encFile, _ := colMP["encoding"].(map[string]any)["file"].(map[string]any); encFile["contentType"] != mediatype.TextPlain.String() {
 				t.Errorf("POST /texts multipart encoding.file = %#v", encFile)
 			}
 			colResps, _ := colPost["responses"].(map[string]any)
@@ -402,12 +405,12 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 				}
 			}
 			content201, _ := resp201["content"].(map[string]any)
-			for _, mt := range []string{mediatypes.JSON.StringNoParams(), mediatypes.HTML.StringNoParams()} {
+			for _, mt := range []string{mediatype.JSON.Essence(), mediatype.HTML.Essence()} {
 				if _, ok := content201[mt]; !ok {
 					t.Errorf("POST /texts 201 missing content %q", mt)
 				}
 			}
-			if r422, _ := colResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatypes.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
+			if r422, _ := colResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatype.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
 				t.Errorf("POST /texts 422 = %#v", r422)
 			}
 			for _, unexpected := range []string{"204", "412", "428"} {
@@ -430,11 +433,11 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if itemRB["required"] != true {
 				t.Errorf("POST /texts/{textID} requestBody.required = %v, want true", itemRB["required"])
 			}
-			itemMP, _ := itemRB["content"].(map[string]any)[mediatypes.MultipartForm.String()].(map[string]any)
+			itemMP, _ := itemRB["content"].(map[string]any)[mediatype.MultipartForm.String()].(map[string]any)
 			if itemMP["schema"].(map[string]any)["$ref"] != "#/components/schemas/TextsUpdate" {
 				t.Errorf("POST /texts/{textID} multipart schema = %#v", itemMP["schema"])
 			}
-			if encFile, _ := itemMP["encoding"].(map[string]any)["file"].(map[string]any); encFile["contentType"] != mediatypes.TextPlain.String() {
+			if encFile, _ := itemMP["encoding"].(map[string]any)["file"].(map[string]any); encFile["contentType"] != mediatype.TextPlain.String() {
 				t.Errorf("POST /texts/{textID} multipart encoding.file = %#v", encFile)
 			}
 			itemResps, _ := itemPost["responses"].(map[string]any)
@@ -466,7 +469,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if req, _ := delRB["required"].(bool); req {
 				t.Errorf("POST /texts/{textID}/delete requestBody.required = true, want false/omitted")
 			}
-			delURL, _ := delRB["content"].(map[string]any)[mediatypes.URLEncoded.String()].(map[string]any)
+			delURL, _ := delRB["content"].(map[string]any)[mediatype.URLEncoded.String()].(map[string]any)
 			if delURL["schema"].(map[string]any)["type"] != "object" {
 				t.Errorf("POST /texts/{textID}/delete url-encoded schema = %#v", delURL["schema"])
 			}
@@ -540,7 +543,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 				t.Errorf("PUT /texts/{textID}/file requestBody.required = %v, want true", filePutRB["required"])
 			}
 			filePutContent, _ := filePutRB["content"].(map[string]any)
-			filePutText, _ := filePutContent[mediatypes.TextPlain.StringNoParams()].(map[string]any)
+			filePutText, _ := filePutContent[mediatype.TextPlain.Essence()].(map[string]any)
 			if filePutText["schema"].(map[string]any)["$ref"] != "#/components/schemas/TextsItemFile" {
 				t.Errorf("PUT /texts/{textID}/file text/plain schema = %#v", filePutText["schema"])
 			}
@@ -558,7 +561,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 					t.Errorf("PUT /texts/{textID}/file 204 missing %s header", h)
 				}
 			}
-			if r422, _ := filePutResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatypes.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
+			if r422, _ := filePutResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatype.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
 				t.Errorf("PUT /texts/{textID}/file 422 = %#v", r422)
 			}
 			for _, code := range []string{"404", "412", "428", "4XX", "500"} {
@@ -593,10 +596,10 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 				}
 			}
 			wantPreferEnum := []string{
-				string(meta.ReturnMinimal),
-				string(meta.ReturnRepresentation),
-				string(meta.HandlingLenient),
-				string(meta.HandlingStrict),
+				string(prefer.ReturnMinimal),
+				string(prefer.ReturnRepresentation),
+				string(prefer.HandlingLenient),
+				string(prefer.HandlingStrict),
 			}
 			if len(patchPreferEnum) != len(wantPreferEnum) {
 				t.Errorf("PATCH /texts/{textID} Prefer enum = %v, want %v", patchPreferEnum, wantPreferEnum)
@@ -611,7 +614,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if itemPatchRB["required"] != true {
 				t.Errorf("PATCH /texts/{textID} requestBody.required = %v, want true", itemPatchRB["required"])
 			}
-			itemPatchMP, _ := itemPatchRB["content"].(map[string]any)[mediatypes.MergePatchJSON.String()].(map[string]any)
+			itemPatchMP, _ := itemPatchRB["content"].(map[string]any)[mediatype.MergePatchJSON.String()].(map[string]any)
 			if itemPatchMP["schema"].(map[string]any)["$ref"] != "#/components/schemas/TextsItemMergePatch" {
 				t.Errorf("PATCH /texts/{textID} merge-patch schema = %#v", itemPatchMP["schema"])
 			}
@@ -627,7 +630,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 				}
 			}
 			patch200Content, _ := patch200["content"].(map[string]any)
-			for _, mt := range []string{mediatypes.JSON.StringNoParams(), mediatypes.HTML.StringNoParams()} {
+			for _, mt := range []string{mediatype.JSON.Essence(), mediatype.HTML.Essence()} {
 				if _, ok := patch200Content[mt]; !ok {
 					t.Errorf("PATCH /texts/{textID} 200 missing %s content", mt)
 				}
@@ -648,7 +651,7 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 			if _, hasETag := patch204Hdrs["ETag"]; hasETag {
 				t.Errorf("PATCH /texts/{textID} 204 unexpectedly includes ETag header")
 			}
-			if r422, _ := itemPatchResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatypes.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
+			if r422, _ := itemPatchResps["422"].(map[string]any); r422["content"].(map[string]any)[mediatype.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"] != "#/components/schemas/ProblemsErrors" {
 				t.Errorf("PATCH /texts/{textID} 422 = %#v", r422)
 			}
 			for _, code := range []string{"404", "412", "428", "4XX", "500"} {
@@ -664,17 +667,17 @@ func TestSpecsOpenAPIInvariants(t *testing.T) {
 					t.Errorf("GET /suggestions missing %s response", code)
 					continue
 				}
-				schemaObj, _ := rm["content"].(map[string]any)[mediatypes.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)
+				schemaObj, _ := rm["content"].(map[string]any)[mediatype.ProblemJSON.String()].(map[string]any)["schema"].(map[string]any)
 				if schemaObj["$ref"] != "#/components/schemas/ProblemsErrors" {
 					t.Errorf("GET /suggestions %s schema = %#v, want #/components/schemas/ProblemsErrors", code, schemaObj)
 				}
 			}
 
 			rootContent, _ := rawPaths[routes.RootPath.String()].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)
-			if ref := rootContent[mediatypes.LinksetJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"]; ref != "#/components/schemas/LinksetJSON" {
+			if ref := rootContent[mediatype.LinksetJSON.String()].(map[string]any)["schema"].(map[string]any)["$ref"]; ref != "#/components/schemas/LinksetJSON" {
 				t.Errorf("root linkset+json schema $ref = %v, want #/components/schemas/LinksetJSON", ref)
 			}
-			if ref := rootContent[mediatypes.Linkset.String()].(map[string]any)["schema"].(map[string]any)["$ref"]; ref != "#/components/schemas/Linkset" {
+			if ref := rootContent[mediatype.Linkset.String()].(map[string]any)["schema"].(map[string]any)["$ref"]; ref != "#/components/schemas/Linkset" {
 				t.Errorf("root linkset schema $ref = %v, want #/components/schemas/Linkset", ref)
 			}
 

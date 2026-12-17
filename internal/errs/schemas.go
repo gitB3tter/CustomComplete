@@ -1,16 +1,17 @@
 package errs
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
+
+	"github.com/gitB3tter/httpkit/routepath"
 
 	"golang.org/x/text/language"
 )
 
 var (
-	SchemaPath httpath.Path = routes.DocsPath.Join("problems", "extensions", "errors")
+	SchemaPath routepath.Path = routes.DocsPath.MustJoin("problems", "extensions", "errors")
 
 	allCodes = Codes{
 		CodeRequired,

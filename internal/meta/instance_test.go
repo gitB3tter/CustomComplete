@@ -3,16 +3,21 @@ package meta
 import (
 	"customcomplete/internal/cache"
 	"customcomplete/internal/errs"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/schema"
-	"customcomplete/internal/weblinking"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -25,21 +30,21 @@ func constText(s string) i18n.TranslateFuncNoArgs {
 
 func testGetHTML() Get {
 	return Get{
-		Responses: Responses{{Type: mediatypes.HTML}},
+		Responses: Responses{{Type: mediatype.HTML}},
 	}
 }
 
 func testGetJSON() Get {
 	return Get{
-		Responses: Responses{{Type: mediatypes.JSON}},
+		Responses: Responses{{Type: mediatype.JSON}},
 	}
 }
 
 func TestNewResource_PatternValidation(t *testing.T) {
-	validDoc := ResourceConfig{DocPath: httpath.MustPath("/docs/custom")}
+	validDoc := ResourceConfig{DocPath: routepath.MustPath("/docs/custom")}
 
 	t.Run("accepts valid static Path", func(t *testing.T) {
-		p := httpath.MustPath("/custom")
+		p := routepath.MustPath("/custom")
 		mp, err := NewResource(
 			p,
 			nil,
@@ -66,7 +71,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 
 	t.Run("rejects zero Path", func(t *testing.T) {
 		_, err := NewResource(
-			httpath.Path{},
+			routepath.Path{},
 			nil,
 			constText("Zero"),
 			constText("Zero desc"),
@@ -81,7 +86,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 
 	t.Run("rejects zero PathTemplate", func(t *testing.T) {
 		_, err := NewResource(
-			httpath.PathTemplate{},
+			routepath.Template{},
 			nil,
 			constText("ZeroTemplate"),
 			constText("ZeroTemplate desc"),
@@ -96,7 +101,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 
 	t.Run("rejects zero DocPath", func(t *testing.T) {
 		_, err := NewResource(
-			httpath.MustPath("/custom"),
+			routepath.MustPath("/custom"),
 			nil,
 			constText("Custom"),
 			constText("Custom desc"),
@@ -110,18 +115,18 @@ func TestNewResource_PatternValidation(t *testing.T) {
 	})
 
 	t.Run("requires non-empty ModifiedSuccess and Delete.Success for mutating resources", func(t *testing.T) {
-		pat := httpath.MustPath("/custom")
+		pat := routepath.MustPath("/custom")
 		docCfg := func() ResourceConfig {
-			return ResourceConfig{DocPath: httpath.MustPath("/docs/custom")}
+			return ResourceConfig{DocPath: routepath.MustPath("/docs/custom")}
 		}
-		validPost := &Post{Requests: map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil}, MaxContentSize: 1024}
-		validPatch := &Patch{ContentTypes: mediatypes.Types{mediatypes.MergePatchJSON}, MaxContentSize: 1024}
+		validPost := &Post{Requests: map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil}, MaxContentSize: 1024}
+		validPatch := &Patch{ContentTypes: mediatype.Types{mediatype.MergePatchJSON}, MaxContentSize: 1024}
 		putGet := Get{Responses: Responses{{
-			Type: mediatypes.TextPlain,
+			Type: mediatype.TextPlain,
 			Schema: func(language.Tag) schema.Root {
 				s := schema.New(schema.String)
 				s.XConstraints.MaxBytes = 1024
-				return schema.NewRootFrom(httpath.MustPath("/docs/schemas/custom"), s)
+				return schema.NewRootFrom(routepath.MustPath("/docs/schemas/custom"), s)
 			},
 		}}}
 		bilingualEmptyDe := func(langTag language.Tag) string {
@@ -178,7 +183,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 				get:  testGetHTML(),
 				cfg: func() ResourceConfig {
 					c := docCfg()
-					c.Delete = &Delete{Redirect: httpath.MustPath("/")}
+					c.Delete = &Delete{Redirect: routepath.MustPath("/")}
 					return c
 				},
 			},
@@ -187,7 +192,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 				get:  testGetHTML(),
 				cfg: func() ResourceConfig {
 					c := docCfg()
-					c.Delete = &Delete{Redirect: httpath.MustPath("/")}
+					c.Delete = &Delete{Redirect: routepath.MustPath("/")}
 					c.Delete.Success = bilingualEmptyDe
 					return c
 				},
@@ -204,20 +209,20 @@ func TestNewResource_PatternValidation(t *testing.T) {
 	})
 
 	t.Run("rejects 201 Created POST with nil or zero Resource", func(t *testing.T) {
-		pat := httpath.MustPath("/items")
+		pat := routepath.MustPath("/items")
 		for _, tc := range []struct {
 			name string
-			res  httpath.Pattern
+			res  routepath.Pattern
 		}{
 			{name: "nil Resource", res: nil},
-			{name: "zero Resource", res: httpath.Path{}},
+			{name: "zero Resource", res: routepath.Path{}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				cfg := ResourceConfig{
-					DocPath:         httpath.MustPath("/docs/items"),
+					DocPath:         routepath.MustPath("/docs/items"),
 					ModifiedSuccess: constText("Item created"),
 					Post: &Post{
-						Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+						Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 						MaxContentSize: 1024,
 						SuccessStatus:  http.StatusCreated,
 						Resource:       tc.res,
@@ -231,12 +236,12 @@ func TestNewResource_PatternValidation(t *testing.T) {
 	})
 
 	t.Run("rejects zero content type in Post and Patch", func(t *testing.T) {
-		pat := httpath.MustPath("/items")
+		pat := routepath.MustPath("/items")
 		postCfg := ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/items"),
+			DocPath:         routepath.MustPath("/docs/items"),
 			ModifiedSuccess: constText("Items modified"),
 			Post: &Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{{}: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{{}: nil},
 				MaxContentSize: 1024,
 			},
 		}
@@ -245,10 +250,10 @@ func TestNewResource_PatternValidation(t *testing.T) {
 		}
 
 		patchCfg := ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/items"),
+			DocPath:         routepath.MustPath("/docs/items"),
 			ModifiedSuccess: constText("Items modified"),
 			Patch: &Patch{
-				ContentTypes:   mediatypes.Types{{}},
+				ContentTypes:   mediatype.Types{{}},
 				MaxContentSize: 1024,
 			},
 		}
@@ -258,7 +263,7 @@ func TestNewResource_PatternValidation(t *testing.T) {
 	})
 
 	t.Run("rejects invalid Delete Redirect and Fallback", func(t *testing.T) {
-		pat := httpath.MustPath("/items")
+		pat := routepath.MustPath("/items")
 		cases := []struct {
 			name string
 			del  *Delete
@@ -269,21 +274,21 @@ func TestNewResource_PatternValidation(t *testing.T) {
 			},
 			{
 				name: "zero Path Redirect",
-				del:  &Delete{Redirect: httpath.Path{}, Success: constText("Deleted")},
+				del:  &Delete{Redirect: routepath.Path{}, Success: constText("Deleted")},
 			},
 			{
 				name: "zero PathTemplate Redirect",
-				del:  &Delete{Redirect: httpath.PathTemplate{}, Success: constText("Deleted")},
+				del:  &Delete{Redirect: routepath.Template{}, Success: constText("Deleted")},
 			},
 			{
 				name: "zero Fallback",
-				del:  &Delete{Redirect: httpath.MustPath("/"), Fallback: httpath.PathTemplate{}, Success: constText("Deleted")},
+				del:  &Delete{Redirect: routepath.MustPath("/"), Fallback: routepath.Template{}, Success: constText("Deleted")},
 			},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				cfg := ResourceConfig{
-					DocPath: httpath.MustPath("/docs/items"),
+					DocPath: routepath.MustPath("/docs/items"),
 					Delete:  tc.del,
 				}
 				if _, err := NewResource(pat, nil, constText("Items"), constText("Items desc"), testGetHTML(), nil, cfg); err == nil {
@@ -295,16 +300,16 @@ func TestNewResource_PatternValidation(t *testing.T) {
 }
 
 func TestMeta_StaticPattern(t *testing.T) {
-	rootPat := httpath.MustPath("/")
-	parentPat := httpath.MustPath("/parent")
-	childPat := httpath.MustPath("/parent/child")
-	relatedPat := httpath.MustPath("/related")
+	rootPat := routepath.MustPath("/")
+	parentPat := routepath.MustPath("/parent")
+	childPat := routepath.MustPath("/parent/child")
+	relatedPat := routepath.MustPath("/related")
 
 	r := make(Resources)
-	addPath := func(pat httpath.Pattern, title string, get Get, links Links) {
+	addPath := func(pat routepath.Pattern, title string, get Get, links Links) {
 		t.Helper()
 		mp, err := NewResource(pat, nil, constText(title), constText(title+" desc"), get, links, ResourceConfig{
-			DocPath: httpath.MustPath("/docs").Join(strings.ToLower(title)),
+			DocPath: routepath.MustPath("/docs").MustJoin(strings.ToLower(title)),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(%s) failed: %v", pat, err)
@@ -333,13 +338,13 @@ func TestMeta_StaticPattern(t *testing.T) {
 			t.Fatalf("rg.Path() = %q, want %q", got, "/parent/child")
 		}
 
-		links := rg.Links(mediatypes.Type{}, nil)
+		links := rg.Links(mediatype.Type{}, nil)
 
 		selfLink, ok := links.First(weblinking.Self)
 		if !ok {
 			t.Fatal("expected rel=self link")
 		}
-		if selfLink.Target() != "/parent/child" || selfLink.Title != "Child" {
+		if selfLink.Target() != "/parent/child" || selfLink.Title() != "Child" {
 			t.Errorf("self link = %+v, want target /parent/child and title Child", selfLink)
 		}
 
@@ -351,15 +356,15 @@ func TestMeta_StaticPattern(t *testing.T) {
 		if !ok {
 			t.Fatal("expected rel=related link")
 		}
-		if relLink.Target() != "/related" || relLink.Title != "Related" || relLink.Type != mediatypes.JSON {
-			t.Errorf("related link = %+v, want target=/related title=Related type=%s", relLink, mediatypes.JSON)
+		if relLink.Target() != "/related" || relLink.Title() != "Related" || relLink.Type() != mediatype.JSON {
+			t.Errorf("related link = %+v, want target=/related title=Related type=%s", relLink, mediatype.JSON)
 		}
 	})
 
 	t.Run("Escape looks up custom 0-param target in Meta", func(t *testing.T) {
 		esc := m.Must(childPat, language.English, nil).Escape()
-		if esc.Rel() != weblinking.Up || esc.Target() != "/parent" || esc.Title != "Parent" || esc.Type != mediatypes.JSON {
-			t.Errorf("Escape() = %+v, want rel=up target=/parent title=Parent type=%s", esc, mediatypes.JSON)
+		if esc.Rel() != weblinking.Up || esc.Target() != "/parent" || esc.Title() != "Parent" || esc.Type() != mediatype.JSON {
+			t.Errorf("Escape() = %+v, want rel=up target=/parent title=Parent type=%s", esc, mediatype.JSON)
 		}
 		escDirect := m.Escape(childPat, language.English)
 		if escDirect != esc {
@@ -376,23 +381,23 @@ func TestMeta_StaticPattern(t *testing.T) {
 		if len(anc) != 2 {
 			t.Fatalf("len(Ancestors) = %d, want 2: %#v", len(anc), anc)
 		}
-		if anc[0].Target() != "/" || anc[0].Title != "Home" || anc[0].Context == nil || anc[0].Context.String() != "/parent" {
+		if anc[0].Target() != "/" || anc[0].Title() != "Home" || anc[0].Context() == nil || anc[0].Context().String() != "/parent" {
 			t.Errorf("anc[0] = %+v, want target=/ title=Home context=/parent", anc[0])
 		}
-		if anc[1].Target() != "/parent" || anc[1].Title != "Parent" || anc[1].Type != mediatypes.JSON || anc[1].Context != nil {
-			t.Errorf("anc[1] = %+v, want target=/parent title=Parent type=%s context=nil", anc[1], mediatypes.JSON)
+		if anc[1].Target() != "/parent" || anc[1].Title() != "Parent" || anc[1].Type() != mediatype.JSON || anc[1].Context() != nil {
+			t.Errorf("anc[1] = %+v, want target=/parent title=Parent type=%s context=nil", anc[1], mediatype.JSON)
 		}
 	})
 }
 
 func TestMeta_SelfQueryParamLink(t *testing.T) {
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	searchPat := httpath.MustPath("/suggestions")
-	alwaysPat := httpath.MustPath("/audit")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	searchPat := routepath.MustPath("/suggestions")
+	alwaysPat := routepath.MustPath("/audit")
 
 	itemRes, err := NewResource(
 		itemPat,
-		map[httpath.PathParam]schema.Schema{"textID": schema.New(schema.String)},
+		map[routepath.Param]schema.Schema{routepath.MustParam("textID"): schema.New(schema.String)},
 		constText("Text"),
 		constText("Text desc"),
 		testGetHTML(),
@@ -400,7 +405,7 @@ func TestMeta_SelfQueryParamLink(t *testing.T) {
 			NewMetaLink(weblinking.Search, searchPat, constText("Search")).WithSelfAsQuery("source").Conditional(),
 			NewMetaLink(weblinking.Related, alwaysPat, constText("Audit")).WithSelfAsQuery("target"),
 		},
-		ResourceConfig{DocPath: httpath.MustPath("/docs/texts/item")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/texts/item")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(item): %v", err)
@@ -412,13 +417,13 @@ func TestMeta_SelfQueryParamLink(t *testing.T) {
 		constText("Suggestions"),
 		constText("Suggestions desc"),
 		Get{
-			Responses: Responses{{Type: mediatypes.HTML}},
+			Responses: Responses{{Type: mediatype.HTML}},
 			QueryParams: []QueryParam{
-				{Name: "source", Schema: schema.From(httpath.Path{}), Description: constText("Source"), Accepts: []httpath.Pattern{itemPat}},
+				{Name: "source", Schema: schema.From(routepath.Path{}), Description: constText("Source"), Accepts: []routepath.Pattern{itemPat}},
 			},
 		},
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/suggestions")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/suggestions")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(search): %v", err)
@@ -430,23 +435,23 @@ func TestMeta_SelfQueryParamLink(t *testing.T) {
 		constText("Audit"),
 		constText("Audit desc"),
 		Get{
-			Responses: Responses{{Type: mediatypes.HTML}},
+			Responses: Responses{{Type: mediatype.HTML}},
 			QueryParams: []QueryParam{
-				{Name: "target", Schema: schema.From(httpath.Path{}), Description: constText("Target")},
+				{Name: "target", Schema: schema.From(routepath.Path{}), Description: constText("Target")},
 			},
 		},
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/audit")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/audit")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(audit): %v", err)
 	}
 
 	m := NewMeta(Config{}, Resources{itemPat: itemRes, searchPat: searchRes, alwaysPat: auditRes})
-	rg := m.Must(itemPat, language.English, map[httpath.PathParam]string{"textID": "42"})
+	rg := m.Must(itemPat, language.English, map[routepath.Param]string{routepath.MustParam("textID"): "42"})
 
 	t.Run("omits conditional self-query link when expand is nil, keeps non-conditional", func(t *testing.T) {
-		links := rg.Links(mediatypes.Type{}, nil)
+		links := rg.Links(mediatype.Type{}, nil)
 		if _, hasSearch := links.First(weblinking.Search); hasSearch {
 			t.Errorf("expected conditional rel=search to be omitted when expand is nil")
 		}
@@ -454,28 +459,28 @@ func TestMeta_SelfQueryParamLink(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected non-conditional rel=related link")
 		}
-		if auditLink.Target() != "/audit?target=%2Ftexts%2F42" || auditLink.Title != "Audit" {
+		if auditLink.Target() != "/audit?target=%2Ftexts%2F42" || auditLink.Title() != "Audit" {
 			t.Errorf("auditLink = %+v, want target=/audit?target=%%2Ftexts%%2F42 title=Audit", auditLink)
 		}
 	})
 
 	t.Run("emits conditional self-query link with custom title when opted in via expand", func(t *testing.T) {
-		links := rg.Links(mediatypes.Type{}, map[httpath.Pattern][]LinkExpand{
+		links := rg.Links(mediatype.Type{}, map[routepath.Pattern][]LinkExpand{
 			searchPat: {{Title: `Suggestions for "Hamlet"`}},
 		})
 		searchLink, ok := links.First(weblinking.Search)
 		if !ok {
 			t.Fatalf("expected rel=search link when opted in via expand")
 		}
-		if searchLink.Target() != "/suggestions?source=%2Ftexts%2F42" || searchLink.Title != `Suggestions for "Hamlet"` {
+		if searchLink.Target() != "/suggestions?source=%2Ftexts%2F42" || searchLink.Title() != `Suggestions for "Hamlet"` {
 			t.Errorf("searchLink = %+v, want target=/suggestions?source=%%2Ftexts%%2F42 title=Suggestions for \"Hamlet\"", searchLink)
 		}
 	})
 }
 
 func TestInstance_ModifiedSuccessAndDeleteSuccess(t *testing.T) {
-	itemPat := httpath.MustPath("/item")
-	filePat := httpath.MustPath("/item/file")
+	itemPat := routepath.MustPath("/item")
+	filePat := routepath.MustPath("/item/file")
 
 	localized := func(prefix string) i18n.TranslateFuncNoArgs {
 		return func(langTag language.Tag) string {
@@ -491,18 +496,18 @@ func TestInstance_ModifiedSuccessAndDeleteSuccess(t *testing.T) {
 		testGetHTML(),
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/item"),
+			DocPath:         routepath.MustPath("/docs/item"),
 			ModifiedSuccess: localized("modified"),
 			Post: &Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 1024,
 			},
 			Patch: &Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 1024,
 			},
 			Delete: &Delete{
-				Redirect: httpath.MustPath("/"),
+				Redirect: routepath.MustPath("/"),
 				Success:  localized("deleted"),
 			},
 		},
@@ -517,16 +522,16 @@ func TestInstance_ModifiedSuccessAndDeleteSuccess(t *testing.T) {
 		constText("File"),
 		constText("File desc"),
 		Get{Responses: Responses{{
-			Type: mediatypes.TextPlain,
+			Type: mediatype.TextPlain,
 			Schema: func(language.Tag) schema.Root {
 				s := schema.New(schema.String)
 				s.XConstraints.MaxBytes = 1024
-				return schema.NewRootFrom(httpath.MustPath("/docs/schemas/file"), s)
+				return schema.NewRootFrom(routepath.MustPath("/docs/schemas/file"), s)
 			},
 		}}},
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/file"),
+			DocPath:         routepath.MustPath("/docs/file"),
 			ModifiedSuccess: localized("file-modified"),
 			Put:             &Put{},
 		},
@@ -556,28 +561,28 @@ func TestInstance_ModifiedSuccessAndDeleteSuccess(t *testing.T) {
 }
 
 func TestInstance_MethodsAndPanics(t *testing.T) {
-	itemPat := httpath.MustPath("/item")
-	getOnlyPat := httpath.MustPath("/readonly")
+	itemPat := routepath.MustPath("/item")
+	getOnlyPat := routepath.MustPath("/readonly")
 
 	itemRes, err := NewResource(
 		itemPat,
 		nil,
 		constText("Item"),
 		constText("Item desc"),
-		Get{Responses: Responses{{Type: mediatypes.HTML, CacheControl: cache.NoCache}}},
+		Get{Responses: Responses{{Type: mediatype.HTML, CacheControl: cache.NoCache}}},
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/item"),
+			DocPath:         routepath.MustPath("/docs/item"),
 			ModifiedSuccess: constText("Item modified"),
 			Post: &Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 1024,
-				Preferences:    Preferences{ReturnMinimal, ReturnRepresentation},
+				Preferences:    prefer.Preferences{prefer.ReturnMinimal, prefer.ReturnRepresentation},
 			},
 			Patch: &Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 1024,
-				Preferences:    Preferences{HandlingLenient, ReturnMinimal},
+				Preferences:    prefer.Preferences{prefer.HandlingLenient, prefer.ReturnMinimal},
 			},
 		},
 	)
@@ -591,7 +596,7 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 		constText("ReadOnly desc"),
 		testGetHTML(),
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/readonly")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/readonly")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(readonly): %v", err)
@@ -601,13 +606,13 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 	item := m.Must(itemPat, language.English, nil)
 	readOnly := m.Must(getOnlyPat, language.English, nil)
 
-	if link := item.Link(weblinking.Up); link.Rel() != weblinking.Up || link.Target() != "/item" || link.Title != "Item" {
+	if link := item.Link(weblinking.Up); link.Rel() != weblinking.Up || link.Target() != "/item" || link.Title() != "Item" {
 		t.Errorf("item.Link(Up) = %+v, want rel=up target=/item title=Item", link)
 	}
 
-	postHeaders := item.PostHeaders(mediatypes.HTML, httpath.Path{}, ReturnMinimal)
-	if got := postHeaders.Get("Preference-Applied"); got != string(ReturnMinimal) {
-		t.Errorf("PostHeaders Preference-Applied = %q, want %q", got, ReturnMinimal)
+	postHeaders := item.PostHeaders(mediatype.HTML, routepath.Path{}, prefer.ReturnMinimal)
+	if got := postHeaders.Get("Preference-Applied"); got != string(prefer.ReturnMinimal) {
+		t.Errorf("PostHeaders Preference-Applied = %q, want %q", got, prefer.ReturnMinimal)
 	}
 	if got := postHeaders.Get("Cache-Control"); got != cache.NoCache.String() {
 		t.Errorf("PostHeaders Cache-Control = %q, want %q", got, cache.NoCache)
@@ -619,33 +624,33 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 		t.Errorf("PostHeaders Content-Location = %q, want empty for non-201", got)
 	}
 
-	patchHeaders := item.PatchHeaders(mediatypes.Type{}, HandlingLenient)
-	if got := patchHeaders.Get("Preference-Applied"); got != string(HandlingLenient) {
-		t.Errorf("PatchHeaders Preference-Applied = %q, want %q", got, HandlingLenient)
+	patchHeaders := item.PatchHeaders(mediatype.Type{}, prefer.HandlingLenient)
+	if got := patchHeaders.Get("Preference-Applied"); got != string(prefer.HandlingLenient) {
+		t.Errorf("PatchHeaders Preference-Applied = %q, want %q", got, prefer.HandlingLenient)
 	}
 	if got := patchHeaders.Get("Cache-Control"); got != "" {
 		t.Errorf("PatchHeaders Cache-Control = %q, want empty for zero responseType", got)
 	}
 
-	assertPanics(t, "GetHeaders zero responseType", func() { item.GetHeaders(mediatypes.Type{}) })
-	assertPanics(t, "PostHeaders unsupported preference", func() { item.PostHeaders(mediatypes.HTML, httpath.Path{}, HandlingLenient) })
-	assertPanics(t, "PostHeaders unexpected location on 200", func() { item.PostHeaders(mediatypes.HTML, httpath.MustPath("/item")) })
-	assertPanics(t, "PatchHeaders unsupported preference", func() { item.PatchHeaders(mediatypes.HTML, ReturnRepresentation) })
-	assertPanics(t, "PostHeaders on GET-only resource", func() { readOnly.PostHeaders(mediatypes.HTML, httpath.Path{}) })
-	assertPanics(t, "PatchHeaders on GET-only resource", func() { readOnly.PatchHeaders(mediatypes.HTML) })
+	assertPanics(t, "GetHeaders zero responseType", func() { item.GetHeaders(mediatype.Type{}) })
+	assertPanics(t, "PostHeaders unsupported preference", func() { item.PostHeaders(mediatype.HTML, routepath.Path{}, prefer.HandlingLenient) })
+	assertPanics(t, "PostHeaders unexpected location on 200", func() { item.PostHeaders(mediatype.HTML, routepath.MustPath("/item")) })
+	assertPanics(t, "PatchHeaders unsupported preference", func() { item.PatchHeaders(mediatype.HTML, prefer.ReturnRepresentation) })
+	assertPanics(t, "PostHeaders on GET-only resource", func() { readOnly.PostHeaders(mediatype.HTML, routepath.Path{}) })
+	assertPanics(t, "PatchHeaders on GET-only resource", func() { readOnly.PatchHeaders(mediatype.HTML) })
 	assertPanics(t, "PutHeaders on GET-only resource", func() { readOnly.PutHeaders() })
 	assertPanics(t, "DeleteLinks on GET-only resource", func() { readOnly.DeleteLinks() })
 
-	colPat := httpath.MustPath("/items")
-	colItemPat := httpath.MustPathTemplate("/items/{id}")
+	colPat := routepath.MustPath("/items")
+	colItemPat := routepath.MustTemplate("/items/{id}")
 	colItemRes, err := NewResource(
 		colItemPat,
-		map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+		map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 		constText("Collection Item"),
 		constText("Collection Item desc"),
-		Get{Responses: Responses{{Type: mediatypes.HTML, CacheControl: cache.NoCache}}},
+		Get{Responses: Responses{{Type: mediatype.HTML, CacheControl: cache.NoCache}}},
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/items/item")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/items/item")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(colItem): %v", err)
@@ -658,12 +663,12 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 		testGetHTML(),
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/items"),
+			DocPath:         routepath.MustPath("/docs/items"),
 			ModifiedSuccess: constText("Item created"),
 			Post: &Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 1024,
-				Preferences:    Preferences{ReturnMinimal, ReturnRepresentation},
+				Preferences:    prefer.Preferences{prefer.ReturnMinimal, prefer.ReturnRepresentation},
 				SuccessStatus:  http.StatusCreated,
 				Resource:       colItemPat,
 			},
@@ -674,9 +679,9 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 	}
 	colMeta := NewMeta(Config{}, Resources{colPat: colRes, colItemPat: colItemRes})
 	col := colMeta.Must(colPat, language.English, nil)
-	createdPath := httpath.MustPath("/items/1")
+	createdPath := routepath.MustPath("/items/1")
 
-	minimalHeaders := col.PostHeaders(mediatypes.Type{}, createdPath, ReturnMinimal)
+	minimalHeaders := col.PostHeaders(mediatype.Type{}, createdPath, prefer.ReturnMinimal)
 	if got := minimalHeaders.Get("Location"); got != createdPath.String() {
 		t.Errorf("201 minimal Location = %q, want %q", got, createdPath.String())
 	}
@@ -686,11 +691,11 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 	if got := minimalHeaders.Get("Cache-Control"); got != "" {
 		t.Errorf("201 minimal Cache-Control = %q, want empty", got)
 	}
-	if got := minimalHeaders.Get("Preference-Applied"); got != string(ReturnMinimal) {
-		t.Errorf("201 minimal Preference-Applied = %q, want %q", got, ReturnMinimal)
+	if got := minimalHeaders.Get("Preference-Applied"); got != string(prefer.ReturnMinimal) {
+		t.Errorf("201 minimal Preference-Applied = %q, want %q", got, prefer.ReturnMinimal)
 	}
 
-	reprHeaders := col.PostHeaders(mediatypes.HTML, createdPath, ReturnRepresentation)
+	reprHeaders := col.PostHeaders(mediatype.HTML, createdPath, prefer.ReturnRepresentation)
 	if got := reprHeaders.Get("Location"); got != createdPath.String() {
 		t.Errorf("201 representation Location = %q, want %q", got, createdPath.String())
 	}
@@ -700,12 +705,12 @@ func TestInstance_MethodsAndPanics(t *testing.T) {
 	if got := reprHeaders.Get("Cache-Control"); got != cache.NoCache.String() {
 		t.Errorf("201 representation Cache-Control = %q, want %q", got, cache.NoCache)
 	}
-	if got := reprHeaders.Get("Preference-Applied"); got != string(ReturnRepresentation) {
-		t.Errorf("201 representation Preference-Applied = %q, want %q", got, ReturnRepresentation)
+	if got := reprHeaders.Get("Preference-Applied"); got != string(prefer.ReturnRepresentation) {
+		t.Errorf("201 representation Preference-Applied = %q, want %q", got, prefer.ReturnRepresentation)
 	}
 
-	assertPanics(t, "PostHeaders zero location on 201", func() { col.PostHeaders(mediatypes.HTML, httpath.Path{}) })
-	assertPanics(t, "PostHeaders wrong location on 201", func() { col.PostHeaders(mediatypes.HTML, httpath.MustPath("/other/1")) })
+	assertPanics(t, "PostHeaders zero location on 201", func() { col.PostHeaders(mediatype.HTML, routepath.Path{}) })
+	assertPanics(t, "PostHeaders wrong location on 201", func() { col.PostHeaders(mediatype.HTML, routepath.MustPath("/other/1")) })
 }
 
 func assertPanics(t *testing.T, name string, fn func()) {
@@ -719,8 +724,8 @@ func assertPanics(t *testing.T, name string, fn func()) {
 }
 
 func TestInstance_QueryHelpers(t *testing.T) {
-	itemPat := httpath.MustPathTemplate("/texts/{textID}")
-	searchPat := httpath.MustPath("/suggestions")
+	itemPat := routepath.MustTemplate("/texts/{textID}")
+	searchPat := routepath.MustPath("/suggestions")
 
 	res, err := NewResource(
 		searchPat,
@@ -728,17 +733,17 @@ func TestInstance_QueryHelpers(t *testing.T) {
 		constText("Suggestions"),
 		constText("Suggestions desc"),
 		Get{
-			Responses: Responses{{Type: mediatypes.HTML}},
+			Responses: Responses{{Type: mediatype.HTML}},
 			QueryParams: []QueryParam{
 				{Name: "text", Schema: schema.New(schema.String), Description: constText("Text")},
 				{Name: "limit", Schema: schema.New(schema.Integer).WithMinimum(1).WithMaximum(100).WithDefault(int64(5)), Description: constText("Limit")},
 				{Name: "offset", Schema: schema.New(schema.Integer), Description: constText("Offset")},
 				{Name: "req", Schema: schema.New(schema.Integer), Description: constText("Required int"), Required: true},
-				{Name: "source", Schema: schema.From(httpath.Path{}), Description: constText("Source"), Accepts: []httpath.Pattern{itemPat}},
+				{Name: "source", Schema: schema.From(routepath.Path{}), Description: constText("Source"), Accepts: []routepath.Pattern{itemPat}},
 			},
 		},
 		nil,
-		ResourceConfig{DocPath: httpath.MustPath("/docs/suggestions")},
+		ResourceConfig{DocPath: routepath.MustPath("/docs/suggestions")},
 	)
 	if err != nil {
 		t.Fatalf("NewResource(search): %v", err)
@@ -829,7 +834,7 @@ func TestInstance_QueryHelpers(t *testing.T) {
 
 	t.Run("MatchQueryParam", func(t *testing.T) {
 		pat, params, ok := rg.MatchQueryParam(url.Values{"source": {"/texts/42"}}, "source")
-		if !ok || pat != itemPat || params["textID"] != "42" {
+		if !ok || pat != itemPat || params[routepath.MustParam("textID")] != "42" {
 			t.Fatalf("MatchQueryParam(/texts/42) = (%v, %v, %v), want (%v, {textID:42}, true)", pat, params, ok, itemPat)
 		}
 		if pat, params, ok := rg.MatchQueryParam(url.Values{"source": {""}}, "source"); ok || pat != nil || params != nil {
@@ -843,22 +848,22 @@ func TestInstance_QueryHelpers(t *testing.T) {
 	})
 
 	t.Run("Meta.Escape and Must panic on missing params", func(t *testing.T) {
-		parentPat := httpath.MustPath("/items")
+		parentPat := routepath.MustPath("/items")
 		parentRes, err := NewResource(parentPat, nil, constText("Items"), constText("Items desc"), testGetHTML(), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/items"),
+			DocPath: routepath.MustPath("/docs/items"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(parent): %v", err)
 		}
-		childTmpl := httpath.MustPathTemplate("/items/{id}")
+		childTmpl := routepath.MustTemplate("/items/{id}")
 		childRes, err := NewResource(
 			childTmpl,
-			map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+			map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 			constText("Item"),
 			constText("Item desc"),
 			testGetHTML(),
 			Links{NewMetaLink(weblinking.Up, parentPat, constText("Items"))},
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items/item")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items/item")},
 		)
 		if err != nil {
 			t.Fatalf("NewResource(child): %v", err)
@@ -866,7 +871,7 @@ func TestInstance_QueryHelpers(t *testing.T) {
 		m := NewMeta(Config{}, Resources{parentPat: parentRes, childTmpl: childRes})
 
 		esc := m.Escape(childTmpl, language.English)
-		if esc.Target() != "/items" || esc.Title != "Items" {
+		if esc.Target() != "/items" || esc.Title() != "Items" {
 			t.Errorf("m.Escape(childTmpl) = %+v, want target=/items title=Items", esc)
 		}
 		assertPanics(t, "Must template with nil params", func() {
@@ -875,9 +880,9 @@ func TestInstance_QueryHelpers(t *testing.T) {
 	})
 
 	t.Run("conditional parameterized link omitted unless expanded", func(t *testing.T) {
-		itemPat := httpath.MustPathTemplate("/items/{id}")
-		relatedPat := httpath.MustPathTemplate("/items/{id}/related")
-		idParams := map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)}
+		itemPat := routepath.MustTemplate("/items/{id}")
+		relatedPat := routepath.MustTemplate("/items/{id}/related")
+		idParams := map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)}
 
 		itemRes, err := NewResource(
 			itemPat,
@@ -888,7 +893,7 @@ func TestInstance_QueryHelpers(t *testing.T) {
 			Links{
 				NewMetaLink(weblinking.Related, relatedPat, constText("Related")).Conditional(),
 			},
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items/item")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items/item")},
 		)
 		if err != nil {
 			t.Fatalf("NewResource(item): %v", err)
@@ -900,46 +905,46 @@ func TestInstance_QueryHelpers(t *testing.T) {
 			constText("Related desc"),
 			testGetHTML(),
 			nil,
-			ResourceConfig{DocPath: httpath.MustPath("/docs/items/related")},
+			ResourceConfig{DocPath: routepath.MustPath("/docs/items/related")},
 		)
 		if err != nil {
 			t.Fatalf("NewResource(related): %v", err)
 		}
 
 		m := NewMeta(Config{}, Resources{itemPat: itemRes, relatedPat: relatedRes})
-		inst := m.Must(itemPat, language.English, map[httpath.PathParam]string{"id": "42"})
+		inst := m.Must(itemPat, language.English, map[routepath.Param]string{routepath.MustParam("id"): "42"})
 
-		if got := inst.Links(mediatypes.HTML, nil).Filter(weblinking.Related); len(got) != 0 {
+		if got := inst.Links(mediatype.HTML, nil).Filter(weblinking.Related); len(got) != 0 {
 			t.Errorf("omitted from expand: got %v, want empty", got)
 		}
-		if got := inst.Links(mediatypes.HTML, map[httpath.Pattern][]LinkExpand{relatedPat: {}}).Filter(weblinking.Related); len(got) != 0 {
+		if got := inst.Links(mediatype.HTML, map[routepath.Pattern][]LinkExpand{relatedPat: {}}).Filter(weblinking.Related); len(got) != 0 {
 			t.Errorf("empty expand slice: got %v, want empty", got)
 		}
-		expanded := inst.Links(mediatypes.HTML, map[httpath.Pattern][]LinkExpand{
+		expanded := inst.Links(mediatype.HTML, map[routepath.Pattern][]LinkExpand{
 			relatedPat: {{Title: "Custom Related"}},
 		}).Filter(weblinking.Related)
-		if len(expanded) != 1 || expanded[0].Target() != "/items/42/related" || expanded[0].Title != "Custom Related" {
+		if len(expanded) != 1 || expanded[0].Target() != "/items/42/related" || expanded[0].Title() != "Custom Related" {
 			t.Errorf("expanded: got %+v, want target=/items/42/related title='Custom Related'", expanded)
 		}
 	})
 
 	t.Run("NewPathLink emits external links and Config.SpecsPath controls describedby spec link", func(t *testing.T) {
-		rootPat := httpath.MustPath("/")
-		docsPat := httpath.MustPath("/docs")
-		specsPat := httpath.MustPath("/docs/specs")
-		otherPat := httpath.MustPath("/other")
+		rootPat := routepath.MustPath("/")
+		docsPat := routepath.MustPath("/docs")
+		specsPat := routepath.MustPath("/docs/specs")
+		otherPat := routepath.MustPath("/other")
 
 		rootRes, err := NewResource(rootPat, nil, constText("Home"), constText("Home desc"), testGetHTML(), Links{
 			NewPathLink(weblinking.ServiceDoc, docsPat, constText("Documentation"), constText("Docs desc")),
-			NewPathLink(weblinking.ServiceDesc, specsPat, constText("OpenAPI"), constText("Spec desc")).WithType(mediatypes.OpenAPIJSON),
+			NewPathLink(weblinking.ServiceDesc, specsPat, constText("OpenAPI"), constText("Spec desc")).WithType(mediatype.OpenAPIJSON),
 		}, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/home"),
+			DocPath: routepath.MustPath("/docs/home"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(root): %v", err)
 		}
 		otherRes, err := NewResource(otherPat, nil, constText("Other"), constText("Other desc"), testGetHTML(), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/other"),
+			DocPath: routepath.MustPath("/docs/other"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(other): %v", err)
@@ -947,44 +952,44 @@ func TestInstance_QueryHelpers(t *testing.T) {
 
 		withSpecs := NewMeta(Config{RootPath: rootPat, SpecsPath: specsPat}, Resources{rootPat: rootRes, otherPat: otherRes})
 
-		rootLinks := withSpecs.Must(rootPat, language.English, nil).Links(mediatypes.HTML, nil)
-		if docLinks := rootLinks.Filter(weblinking.ServiceDoc); len(docLinks) != 1 || docLinks[0].Target() != docsPat.String() || docLinks[0].Title != "Documentation" || !docLinks[0].Type.IsZero() {
+		rootLinks := withSpecs.Must(rootPat, language.English, nil).Links(mediatype.HTML, nil)
+		if docLinks := rootLinks.Filter(weblinking.ServiceDoc); len(docLinks) != 1 || docLinks[0].Target() != docsPat.String() || docLinks[0].Title() != "Documentation" || !docLinks[0].Type().IsZero() {
 			t.Errorf("RootPath service-doc = %+v, want %s (title=Documentation, no type)", docLinks, docsPat)
 		}
-		if descLinks := rootLinks.Filter(weblinking.ServiceDesc); len(descLinks) != 1 || descLinks[0].Target() != specsPat.String() || descLinks[0].Title != "OpenAPI" || descLinks[0].Type != mediatypes.OpenAPIJSON {
-			t.Errorf("RootPath service-desc = %+v, want %s (%s)", descLinks, specsPat, mediatypes.OpenAPIJSON)
+		if descLinks := rootLinks.Filter(weblinking.ServiceDesc); len(descLinks) != 1 || descLinks[0].Target() != specsPat.String() || descLinks[0].Title() != "OpenAPI" || descLinks[0].Type() != mediatype.OpenAPIJSON {
+			t.Errorf("RootPath service-desc = %+v, want %s (%s)", descLinks, specsPat, mediatype.OpenAPIJSON)
 		}
 
-		otherLinks := withSpecs.Must(otherPat, language.English, nil).Links(mediatypes.HTML, nil)
+		otherLinks := withSpecs.Must(otherPat, language.English, nil).Links(mediatype.HTML, nil)
 		if svc := otherLinks.Filter(weblinking.ServiceDoc, weblinking.ServiceDesc); len(svc) != 0 {
 			t.Errorf("non-root resource emitted service links: %+v", svc)
 		}
 		var hasSpecsDescribedBy bool
 		for _, l := range otherLinks.Filter(weblinking.DescribedBy) {
-			if l.Target() == specsPat.String() && l.Type == mediatypes.OpenAPIJSON {
+			if l.Target() == specsPat.String() && l.Type() == mediatype.OpenAPIJSON {
 				hasSpecsDescribedBy = true
 			}
 		}
 		if !hasSpecsDescribedBy {
-			t.Errorf("expected describedby %s (%s) when SpecsPath configured, got %+v", specsPat, mediatypes.OpenAPIJSON, otherLinks.Filter(weblinking.DescribedBy))
+			t.Errorf("expected describedby %s (%s) when SpecsPath configured, got %+v", specsPat, mediatype.OpenAPIJSON, otherLinks.Filter(weblinking.DescribedBy))
 		}
 
 		withoutSpecs := NewMeta(Config{RootPath: rootPat}, Resources{otherPat: otherRes})
-		for _, l := range withoutSpecs.Must(otherPat, language.English, nil).Links(mediatypes.HTML, nil).Filter(weblinking.DescribedBy) {
-			if l.Type == mediatypes.OpenAPIJSON {
+		for _, l := range withoutSpecs.Must(otherPat, language.English, nil).Links(mediatype.HTML, nil).Filter(weblinking.DescribedBy) {
+			if l.Type() == mediatype.OpenAPIJSON {
 				t.Errorf("unexpected OpenAPI describedby link when SpecsPath is zero: %+v", l)
 			}
 		}
 	})
 
 	t.Run("Escape resolves Collection directly and via parameterized child", func(t *testing.T) {
-		colPat := httpath.MustPath("/items")
-		itemPat := httpath.MustPathTemplate("/items/{id}")
-		editPat := httpath.MustPathTemplate("/items/{id}/edit")
-		idParams := map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)}
+		colPat := routepath.MustPath("/items")
+		itemPat := routepath.MustTemplate("/items/{id}")
+		editPat := routepath.MustTemplate("/items/{id}/edit")
+		idParams := map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)}
 
 		colRes, err := NewResource(colPat, nil, constText("Items"), constText("Items desc"), testGetHTML(), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/items"),
+			DocPath: routepath.MustPath("/docs/items"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(col): %v", err)
@@ -992,7 +997,7 @@ func TestInstance_QueryHelpers(t *testing.T) {
 		itemRes, err := NewResource(itemPat, idParams, constText("Item"), constText("Item desc"), testGetHTML(), Links{
 			NewMetaLink(weblinking.Collection, colPat, constText("Items")),
 		}, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/items/item"),
+			DocPath: routepath.MustPath("/docs/items/item"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(item): %v", err)
@@ -1000,7 +1005,7 @@ func TestInstance_QueryHelpers(t *testing.T) {
 		editRes, err := NewResource(editPat, idParams, constText("Edit"), constText("Edit desc"), testGetHTML(), Links{
 			NewMetaLink(weblinking.About, itemPat, constText("Item")),
 		}, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/items/edit"),
+			DocPath: routepath.MustPath("/docs/items/edit"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(edit): %v", err)
@@ -1008,31 +1013,31 @@ func TestInstance_QueryHelpers(t *testing.T) {
 
 		m := NewMeta(Config{}, Resources{colPat: colRes, itemPat: itemRes, editPat: editRes})
 
-		itemEsc := m.Must(itemPat, language.English, map[httpath.PathParam]string{"id": "1"}).Escape()
-		if itemEsc.Rel() != weblinking.Collection || itemEsc.Target() != "/items" || itemEsc.Title != "Items" {
+		itemEsc := m.Must(itemPat, language.English, map[routepath.Param]string{routepath.MustParam("id"): "1"}).Escape()
+		if itemEsc.Rel() != weblinking.Collection || itemEsc.Target() != "/items" || itemEsc.Title() != "Items" {
 			t.Errorf("item Instance.Escape() = %+v, want rel=collection target=/items title=Items", itemEsc)
 		}
 
 		editEsc := m.Escape(editPat, language.English)
-		if editEsc.Rel() != weblinking.Collection || editEsc.Target() != "/items" || editEsc.Title != "Items" {
+		if editEsc.Rel() != weblinking.Collection || editEsc.Target() != "/items" || editEsc.Title() != "Items" {
 			t.Errorf("Meta.Escape(editPat) = %+v, want rel=collection target=/items title=Items", editEsc)
 		}
 	})
 
 	t.Run("Links honors expand title overrides on non-conditional static paths", func(t *testing.T) {
-		colPat := httpath.MustPath("/items")
-		relatedPat := httpath.MustPath("/related")
+		colPat := routepath.MustPath("/items")
+		relatedPat := routepath.MustPath("/related")
 
 		colRes, err := NewResource(colPat, nil, constText("Items"), constText("Items desc"), testGetHTML(), Links{
 			NewMetaLink(weblinking.Related, relatedPat, constText("Related")),
 		}, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/items"),
+			DocPath: routepath.MustPath("/docs/items"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(col): %v", err)
 		}
 		relatedRes, err := NewResource(relatedPat, nil, constText("Default Related"), constText("Related desc"), testGetHTML(), nil, ResourceConfig{
-			DocPath: httpath.MustPath("/docs/related"),
+			DocPath: routepath.MustPath("/docs/related"),
 		})
 		if err != nil {
 			t.Fatalf("NewResource(related): %v", err)
@@ -1041,26 +1046,26 @@ func TestInstance_QueryHelpers(t *testing.T) {
 		m := NewMeta(Config{}, Resources{colPat: colRes, relatedPat: relatedRes})
 		inst := m.Must(colPat, language.English, nil)
 
-		defaultLinks := inst.Links(mediatypes.HTML, nil).Filter(weblinking.Related)
-		if len(defaultLinks) != 1 || defaultLinks[0].Target() != "/related" || defaultLinks[0].Title != "Default Related" {
+		defaultLinks := inst.Links(mediatype.HTML, nil).Filter(weblinking.Related)
+		if len(defaultLinks) != 1 || defaultLinks[0].Target() != "/related" || defaultLinks[0].Title() != "Default Related" {
 			t.Errorf("default static link = %+v, want target=/related title='Default Related'", defaultLinks)
 		}
 
-		overridden := inst.Links(mediatypes.HTML, map[httpath.Pattern][]LinkExpand{
+		overridden := inst.Links(mediatype.HTML, map[routepath.Pattern][]LinkExpand{
 			relatedPat: {{Title: "Overridden Title"}},
 		}).Filter(weblinking.Related)
-		if len(overridden) != 1 || overridden[0].Target() != "/related" || overridden[0].Title != "Overridden Title" {
+		if len(overridden) != 1 || overridden[0].Target() != "/related" || overridden[0].Title() != "Overridden Title" {
 			t.Errorf("expanded static link = %+v, want target=/related title='Overridden Title'", overridden)
 		}
 	})
 }
 
 func TestResource_CORSHeaders(t *testing.T) {
-	itemPat := httpath.MustPathTemplate("/items/{id}")
-	roPat := httpath.MustPath("/ro")
+	itemPat := routepath.MustTemplate("/items/{id}")
+	roPat := routepath.MustPath("/ro")
 
 	roRes, err := NewResource(roPat, nil, constText("RO"), constText("RO desc"), testGetHTML(), nil, ResourceConfig{
-		DocPath: httpath.MustPath("/docs/ro"),
+		DocPath: routepath.MustPath("/docs/ro"),
 	})
 	if err != nil {
 		t.Fatalf("NewResource(ro): %v", err)
@@ -1068,21 +1073,21 @@ func TestResource_CORSHeaders(t *testing.T) {
 
 	rwRes, err := NewResource(
 		itemPat,
-		map[httpath.PathParam]schema.Schema{"id": schema.New(schema.String)},
+		map[routepath.Param]schema.Schema{routepath.MustParam("id"): schema.New(schema.String)},
 		constText("RW"),
 		constText("RW desc"),
 		testGetHTML(),
 		nil,
 		ResourceConfig{
-			DocPath:         httpath.MustPath("/docs/rw"),
+			DocPath:         routepath.MustPath("/docs/rw"),
 			ModifiedSuccess: constText("Modified"),
 			Post: &Post{
-				Requests:       map[mediatypes.Type]schema.RootFunc{mediatypes.URLEncoded: nil},
+				Requests:       map[mediatype.Type]schema.RootFunc{mediatype.URLEncoded: nil},
 				MaxContentSize: 1024,
-				Preferences:    Preferences{ReturnMinimal},
+				Preferences:    prefer.Preferences{prefer.ReturnMinimal},
 			},
 			Patch: &Patch{
-				ContentTypes:   mediatypes.Types{mediatypes.MergePatchJSON},
+				ContentTypes:   mediatype.Types{mediatype.MergePatchJSON},
 				MaxContentSize: 1024,
 			},
 			Delete: &Delete{
@@ -1154,7 +1159,7 @@ func TestResource_CORSHeaders(t *testing.T) {
 
 	t.Run("Instance.OptionsHeaders omits Access-Control headers", func(t *testing.T) {
 		m := NewMeta(Config{}, Resources{roPat: roRes, itemPat: rwRes})
-		opt := m.Must(itemPat, language.English, map[httpath.PathParam]string{"id": "1"}).OptionsHeaders()
+		opt := m.Must(itemPat, language.English, map[routepath.Param]string{routepath.MustParam("id"): "1"}).OptionsHeaders()
 		for k := range opt {
 			if strings.HasPrefix(k, "Access-Control-") {
 				t.Errorf("OptionsHeaders unexpectedly included %s", k)

@@ -2,14 +2,11 @@ package docs
 
 import (
 	"customcomplete/internal/cache"
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/schema"
 	"customcomplete/internal/transport"
-	"customcomplete/internal/weblinking"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -19,6 +16,14 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/prefer"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
+
 	"golang.org/x/text/language"
 )
 
@@ -27,7 +32,7 @@ const (
 	rfc9264URL     = "https://www.rfc-editor.org/rfc/rfc9264.txt"
 )
 
-type openAPIPaths map[httpath.Pattern]openAPIPathItem
+type openAPIPaths map[routepath.Pattern]openAPIPathItem
 
 func (p openAPIPaths) MarshalJSON() ([]byte, error) {
 	out := make(map[string]openAPIPathItem, len(p))
@@ -167,7 +172,7 @@ type openAPIEncoding struct {
 	ContentType string `json:"contentType,omitempty"`
 }
 
-func (h *docsHandler) initSpecs(schemas map[httpath.Path]schema.RootFunc) error {
+func (h *docsHandler) initSpecs(schemas map[routepath.Path]schema.RootFunc) error {
 	content := make(map[language.Tag][]byte, len(i18n.SupportedLanguages))
 	escapes := make(map[language.Tag]weblinking.Link, len(i18n.SupportedLanguages))
 	links := make(map[language.Tag]weblinking.Links, len(i18n.SupportedLanguages))
@@ -195,17 +200,17 @@ func (h *docsHandler) initSpecs(schemas map[httpath.Path]schema.RootFunc) error 
 		links[langTag] = weblinking.Links{
 			weblinking.New(weblinking.Self, specsPath.URL()).
 				WithTitle(T(i18n.NavigationDocsSpecs)).
-				WithType(mediatypes.OpenAPIJSON),
+				WithType(mediatype.OpenAPIJSON),
 			upLink,
 		}
 	}
 
 	h.cache[specsPath] = transport.NewCachePath(specsPath, escapes, links).
-		With(mediatypes.OpenAPIJSON, content)
+		With(mediatype.OpenAPIJSON, content)
 	return nil
 }
 
-func buildSpec(m meta.Meta, schemas map[httpath.Path]schema.RootFunc, langTag language.Tag) (doc openAPI, err error) {
+func buildSpec(m meta.Meta, schemas map[routepath.Path]schema.RootFunc, langTag language.Tag) (doc openAPI, err error) {
 	components := newComponents()
 	if components.Schemas, err = componentSchemas(schemas, langTag); err != nil {
 		return
@@ -233,11 +238,11 @@ func buildSpec(m meta.Meta, schemas map[httpath.Path]schema.RootFunc, langTag la
 	return doc, nil
 }
 
-func componentSchemaRef(p httpath.Path) string {
+func componentSchemaRef(p routepath.Path) string {
 	return "#/components/schemas/" + schemaKey(p)
 }
 
-func componentSchemas(schemas map[httpath.Path]schema.RootFunc, langTag language.Tag) (map[string]openAPISchema, error) {
+func componentSchemas(schemas map[routepath.Path]schema.RootFunc, langTag language.Tag) (map[string]openAPISchema, error) {
 	out := make(map[string]openAPISchema, len(schemas))
 
 	for id, rootFunc := range schemas {
@@ -252,13 +257,13 @@ func componentSchemas(schemas map[httpath.Path]schema.RootFunc, langTag language
 	return out, nil
 }
 
-func buildPaths(m meta.Meta, components *openAPIComponents, langTag language.Tag) (map[httpath.Pattern]openAPIPathItem, []openAPITag, error) {
+func buildPaths(m meta.Meta, components *openAPIComponents, langTag language.Tag) (map[routepath.Pattern]openAPIPathItem, []openAPITag, error) {
 	patterns := m.SortedPatterns()
-	paths := make(map[httpath.Pattern]openAPIPathItem, len(patterns))
+	paths := make(map[routepath.Pattern]openAPIPathItem, len(patterns))
 	var tags []openAPITag
 	seenTags := make(map[string]struct{})
-	seenOpIDs := make(map[string]httpath.Path)
-	registerOpID := func(method string, docPath httpath.Path) (string, error) {
+	seenOpIDs := make(map[string]routepath.Path)
+	registerOpID := func(method string, docPath routepath.Path) (string, error) {
 		id := operationID(method, docPath)
 		if prev, exists := seenOpIDs[id]; exists {
 			return "", fmt.Errorf("docs: duplicate OpenAPI operationId %q (from %s and %s)", id, prev, docPath)
@@ -409,14 +414,14 @@ func tagResource(m meta.Meta, res *meta.Resource, maxDepth int) *meta.Resource {
 	return cur
 }
 
-func operationID(method string, docPath httpath.Path) string {
+func operationID(method string, docPath routepath.Path) string {
 	s := docPath.String()
 	s = strings.TrimPrefix(s, routes.DocsPath.String()+"/")
 	s = strings.TrimPrefix(s, "/")
 	return strings.ToLower(method) + toPascalCase(s)
 }
 
-func pathParams(pattern httpath.Pattern, params map[httpath.PathParam]schema.Schema, components *openAPIComponents) []openAPIParam {
+func pathParams(pattern routepath.Pattern, params map[routepath.Param]schema.Schema, components *openAPIComponents) []openAPIParam {
 	names := pattern.Params()
 	if len(names) == 0 {
 		return nil
@@ -424,8 +429,8 @@ func pathParams(pattern httpath.Pattern, params map[httpath.PathParam]schema.Sch
 	out := make([]openAPIParam, 0, len(names))
 	for _, name := range names {
 		s := params[name]
-		param := components.paramRef(string(name), openAPIParam{
-			Name:     string(name),
+		param := components.paramRef(name.String(), openAPIParam{
+			Name:     name.String(),
 			In:       "path",
 			Required: true,
 			Schema:   s,
@@ -454,7 +459,7 @@ func queryParams(params []meta.QueryParam, langTag language.Tag) []openAPIParam 
 
 func supportsConditionalGet(get meta.Get) bool {
 	for _, resp := range get.Responses {
-		if resp.Type == mediatypes.TextEventStream {
+		if resp.Type == mediatype.TextEventStream {
 			continue
 		}
 		if get.CacheControlFor(resp.Type) != cache.NoStore {
@@ -465,7 +470,7 @@ func supportsConditionalGet(get meta.Get) bool {
 }
 
 func supportsEventStream(get meta.Get) bool {
-	return slices.Contains(get.ResponseTypes(), mediatypes.TextEventStream)
+	return slices.Contains(get.ResponseTypes(), mediatype.TextEventStream)
 }
 
 func hasValidatableQueryParams(params []meta.QueryParam) bool {
@@ -477,8 +482,8 @@ func hasValidatableQueryParams(params []meta.QueryParam) bool {
 	return false
 }
 
-func strongETagTypes(responses meta.Responses) mediatypes.Types {
-	var out mediatypes.Types
+func strongETagTypes(responses meta.Responses) mediatype.Types {
+	var out mediatype.Types
 	for _, resp := range responses {
 		if resp.EtagStrong {
 			out = append(out, resp.Type)
@@ -508,7 +513,7 @@ func ifMatchParam(components *openAPIComponents) openAPIParam {
 	})
 }
 
-func preferParam(prefs meta.Preferences) openAPIParam {
+func preferParam(prefs prefer.Preferences) openAPIParam {
 	enum := make([]any, 0, len(prefs))
 	for _, pref := range prefs {
 		enum = append(enum, string(pref))
@@ -561,9 +566,9 @@ func patchRequestBody(res *meta.Resource, langTag language.Tag) *openAPIRequestB
 	content := make(map[string]openAPIMediaType, len(cts))
 	for _, ct := range cts {
 		if fn := res.PatchSchema(ct); fn != nil {
-			content[ct.StringNoParams()] = openAPIMediaType{Schema: schemaRef(fn(langTag).ID)}
+			content[ct.Essence()] = openAPIMediaType{Schema: schemaRef(fn(langTag).ID)}
 		} else {
-			content[ct.StringNoParams()] = openAPIMediaType{Schema: schema.Schema{Type: schema.Object}}
+			content[ct.Essence()] = openAPIMediaType{Schema: schema.Schema{Type: schema.Object}}
 		}
 	}
 	return &openAPIRequestBody{
@@ -577,7 +582,7 @@ func putRequestBody(get meta.Get, langTag language.Tag) *openAPIRequestBody {
 	return &openAPIRequestBody{
 		Required: true,
 		Content: map[string]openAPIMediaType{
-			resp.Type.StringNoParams(): {
+			resp.Type.Essence(): {
 				Schema: schemaRef(resp.Schema(langTag).ID),
 			},
 		},
@@ -590,12 +595,12 @@ func postRequestBody(post *meta.Post, langTag language.Tag) *openAPIRequestBody 
 		if fn := post.Requests[ct]; fn != nil {
 			root := fn(langTag)
 			mt := openAPIMediaType{Schema: schemaRef(root.ID)}
-			if ct == mediatypes.MultipartForm {
+			if ct == mediatype.MultipartForm {
 				mt.Encoding = multipartEncoding(root)
 			}
-			content[ct.StringNoParams()] = mt
+			content[ct.Essence()] = mt
 		} else {
-			content[ct.StringNoParams()] = openAPIMediaType{Schema: schema.Schema{Type: schema.Object}}
+			content[ct.Essence()] = openAPIMediaType{Schema: schema.Schema{Type: schema.Object}}
 		}
 	}
 	return &openAPIRequestBody{
@@ -686,7 +691,7 @@ func getLinks(m meta.Meta, res *meta.Resource, langTag language.Tag) map[string]
 		if len(targetParams) > 0 {
 			params = make(map[string]string, len(targetParams))
 			for _, p := range targetParams {
-				params[string(p)] = "$request.path." + string(p)
+				params[p.String()] = "$request.path." + p.String()
 			}
 		}
 		links[key] = openAPILink{
@@ -710,10 +715,10 @@ func linkKey(rel weblinking.Rel) string {
 	return strings.ToLower(strings.ReplaceAll(s, "/", "-"))
 }
 
-func selfPathExpression(pattern httpath.Pattern) string {
+func selfPathExpression(pattern routepath.Pattern) string {
 	s := pattern.String()
 	for _, p := range pattern.Params() {
-		name := string(p)
+		name := p.String()
 		s = strings.ReplaceAll(s, "{"+name+"}", "{$request.path."+name+"}")
 	}
 	return s
@@ -750,7 +755,7 @@ func getResponses(get meta.Get, components *openAPIComponents, langTag language.
 	for status, errResp := range get.Errors {
 		responses[strconv.Itoa(status)] = schemaResponse(
 			errResp.Description(langTag),
-			mediatypes.ProblemJSON,
+			mediatype.ProblemJSON,
 			errResp.Schema,
 		)
 	}
@@ -791,10 +796,10 @@ func postResponses(m meta.Meta, res *meta.Resource, components *openAPIComponent
 		headers := getHeaders(target.Get(), components, langTag)
 		if post.SuccessStatus == http.StatusCreated {
 			headers["Location"] = components.headerRef("Location", openAPIHeader{
-				Schema: schema.From(httpath.Path{}),
+				Schema: schema.From(routepath.Path{}),
 			})
 			headers["Content-Location"] = components.headerRef("Content-Location", openAPIHeader{
-				Schema: schema.From(httpath.Path{}),
+				Schema: schema.From(routepath.Path{}),
 			})
 		}
 		if len(post.Preferences) > 0 {
@@ -805,7 +810,7 @@ func postResponses(m meta.Meta, res *meta.Resource, components *openAPIComponent
 			Headers:     headers,
 			Content:     mediaContentForResponses(target.Get().Responses, components, langTag),
 		}
-		if post.Preferences.Has(meta.ReturnMinimal) && post.SuccessStatus != http.StatusCreated {
+		if post.Preferences.Has(prefer.ReturnMinimal) && post.SuccessStatus != http.StatusCreated {
 			minimalHeaders := map[string]openAPIHeader{
 				"Link":               linkHeader(components, langTag),
 				"Preference-Applied": preferenceAppliedHeader(components),
@@ -867,7 +872,7 @@ func patchResponses(res *meta.Resource, components *openAPIComponents, langTag l
 		Headers:     headers,
 		Content:     mediaContentForResponses(res.Get().Responses, components, langTag),
 	}
-	if patch.Preferences.Has(meta.ReturnMinimal) {
+	if patch.Preferences.Has(prefer.ReturnMinimal) {
 		minimalHeaders := map[string]openAPIHeader{
 			"Link":               linkHeader(components, langTag),
 			"Preference-Applied": preferenceAppliedHeader(components),
@@ -887,7 +892,7 @@ func patchResponses(res *meta.Resource, components *openAPIComponents, langTag l
 func validationErrorResponse(langTag language.Tag) openAPIResponse {
 	return schemaResponse(
 		transport.ProblemsErrorsSchema(langTag).Description,
-		mediatypes.ProblemJSON,
+		mediatype.ProblemJSON,
 		transport.ProblemErrorsPath,
 	)
 }
@@ -896,7 +901,7 @@ func addPreconditionResponses(responses map[string]openAPIResponse, langTag lang
 	for _, code := range []int{http.StatusPreconditionFailed, http.StatusPreconditionRequired} {
 		responses[strconv.Itoa(code)] = schemaResponse(
 			transport.StatusText(langTag, code),
-			mediatypes.ProblemJSON,
+			mediatype.ProblemJSON,
 			transport.ProblemGenericPath,
 		)
 	}
@@ -909,22 +914,22 @@ func genericResponses(res *meta.Resource, langTag language.Tag) map[string]openA
 	}
 
 	responses := make(map[string]openAPIResponse, len(codes)+1)
-	responses["4XX"] = schemaResponse(transport.ProblemGenericSchema(langTag).Description, mediatypes.ProblemJSON, transport.ProblemGenericPath)
+	responses["4XX"] = schemaResponse(transport.ProblemGenericSchema(langTag).Description, mediatype.ProblemJSON, transport.ProblemGenericPath)
 	for _, code := range codes {
-		responses[strconv.Itoa(code)] = schemaResponse(transport.StatusText(langTag, code), mediatypes.ProblemJSON, transport.ProblemGenericPath)
+		responses[strconv.Itoa(code)] = schemaResponse(transport.StatusText(langTag, code), mediatype.ProblemJSON, transport.ProblemGenericPath)
 	}
 	return responses
 }
 
-func schemaRef(id httpath.Path) schema.Schema {
+func schemaRef(id routepath.Path) schema.Schema {
 	return schema.Ref(id).RewriteRefs(componentSchemaRef)
 }
 
-func schemaResponse(description string, mediaType mediatypes.Type, schemaPath httpath.Path) openAPIResponse {
+func schemaResponse(description string, mediaType mediatype.Type, schemaPath routepath.Path) openAPIResponse {
 	return openAPIResponse{
 		Description: description,
 		Content: map[string]openAPIMediaType{
-			mediaType.StringNoParams(): {
+			mediaType.Essence(): {
 				Schema: schemaRef(schemaPath),
 			},
 		},
@@ -953,7 +958,7 @@ func mediaContentForResponses(responses meta.Responses, components *openAPICompo
 		switch {
 		case resp.Schema != nil:
 			s = schemaRef(resp.Schema(langTag).ID)
-		case resp.Type == mediatypes.LinksetJSON:
+		case resp.Type == mediatype.LinksetJSON:
 			s = components.schemaRef("LinksetJSON", openAPISchema{
 				Schema: schema.Schema{Type: schema.Object}.WithDescription(
 					i18n.Translate(langTag, i18n.DocsDocResponseTypesLinksetJSON) + " ([RFC 9264](" + rfc9264URL + "))",
@@ -963,7 +968,7 @@ func mediaContentForResponses(responses meta.Responses, components *openAPICompo
 					URL:         rfc9264URL,
 				},
 			})
-		case resp.Type == mediatypes.Linkset:
+		case resp.Type == mediatype.Linkset:
 			s = components.schemaRef("Linkset", openAPISchema{
 				Schema: schema.New(schema.String).WithDescription(
 					i18n.Translate(langTag, i18n.DocsDocResponseTypesLinkset) + " ([RFC 9264](" + rfc9264URL + "))",
@@ -973,17 +978,17 @@ func mediaContentForResponses(responses meta.Responses, components *openAPICompo
 					URL:         rfc9264URL,
 				},
 			})
-		case resp.Type.SharesSyntax(mediatypes.JSON):
+		case resp.Type.SharesSyntax(mediatype.JSON):
 			s = schema.Schema{Type: schema.Object}
 		default:
 			s = schema.New(schema.String)
 		}
-		content[resp.Type.StringNoParams()] = openAPIMediaType{Schema: s}
+		content[resp.Type.Essence()] = openAPIMediaType{Schema: s}
 	}
 	return content
 }
 
-func schemaKey(id httpath.Path) string {
+func schemaKey(id routepath.Path) string {
 	s := id.String()
 	s = strings.TrimPrefix(s, routes.DocsSchemasPrefix.String()+"/")
 	s = strings.TrimPrefix(s, routes.DocsPath.String()+"/")

@@ -1,15 +1,18 @@
 package docs
 
 import (
-	"customcomplete/internal/httpath"
 	"customcomplete/internal/i18n"
-	"customcomplete/internal/mediatypes"
 	"customcomplete/internal/meta"
 	"customcomplete/internal/routes"
 	"customcomplete/internal/transport"
 	"customcomplete/internal/ui"
-	"customcomplete/internal/weblinking"
 	_ "embed"
+
+	"github.com/gitB3tter/httpkit/routepath"
+
+	"github.com/gitB3tter/httpkit/weblinking"
+
+	"github.com/gitB3tter/httpkit/mediatype"
 
 	"golang.org/x/text/language"
 )
@@ -24,7 +27,7 @@ var (
 )
 
 type docsHandler struct {
-	cache map[httpath.Path]transport.PrebakedCachePath
+	cache map[routepath.Path]transport.PrebakedCachePath
 	meta  meta.Meta
 }
 
@@ -37,7 +40,7 @@ func (h *docsHandler) Register(mux *transport.Mux) {
 func NewHandler(baseTemplates *ui.BaseTemplates, meta meta.Meta) (*docsHandler, error) {
 
 	handler := &docsHandler{
-		cache: make(map[httpath.Path]transport.PrebakedCachePath),
+		cache: make(map[routepath.Path]transport.PrebakedCachePath),
 		meta:  meta,
 	}
 
@@ -84,7 +87,7 @@ func (h *docsHandler) initRoot(baseTemplates *ui.BaseTemplates) (err error) {
 			items = append(items, weblinking.New(weblinking.Item, mp.DocPath.URL()).WithTitle(mp.Title(langTag)))
 		}
 		if specsPath := h.meta.SpecsPath(); !specsPath.IsZero() {
-			items = append(items, weblinking.New(weblinking.Item, specsPath.URL()).WithTitle(T(i18n.NavigationDocsSpecs)).WithType(mediatypes.OpenAPIJSON))
+			items = append(items, weblinking.New(weblinking.Item, specsPath.URL()).WithTitle(T(i18n.NavigationDocsSpecs)).WithType(mediatype.OpenAPIJSON))
 		}
 		items = append(items,
 			weblinking.New(weblinking.Item, LinkRelsPath.URL()).WithTitle(T(i18n.NavigationDocsRels)),
@@ -110,11 +113,11 @@ func (h *docsHandler) initRoot(baseTemplates *ui.BaseTemplates) (err error) {
 			homeLink,
 		)
 	}
-	if contentDocs, err := baseTemplates.Prebake(mediatypes.HTML, []string{collectionHTML}, data); err != nil {
+	if contentDocs, err := baseTemplates.Prebake(mediatype.HTML, []string{collectionHTML}, data); err != nil {
 		return err
 	} else {
 		h.cache[routes.DocsPath] = transport.NewCachePath(routes.DocsPath, escapes, links).
-			With(mediatypes.HTML, contentDocs)
+			With(mediatype.HTML, contentDocs)
 	}
 
 	h.cache[routes.DocsPath], err = h.cache[routes.DocsPath].WithLinkset(links)
